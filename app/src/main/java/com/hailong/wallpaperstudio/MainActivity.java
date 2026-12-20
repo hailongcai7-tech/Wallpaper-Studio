@@ -203,7 +203,15 @@ public class MainActivity extends Activity {
         if (!imagePicker && !(ext.equals("mp4") || ext.equals("webm"))) {
             throw new IOException("请选择 MP4 或 WebM 视频");
         }
-        File out = new File(folder, "wallpaper_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0,8) + "." + ext);
+        String originalName = displayName(uri);
+        String baseName = originalName == null ? "wallpaper" : originalName;
+        int dot = baseName.lastIndexOf('.');
+        if (dot > 0) baseName = baseName.substring(0, dot);
+        baseName = baseName.replaceAll("[^\\p{L}\\p{N}._ -]", "_").trim();
+        baseName = baseName.replaceAll("[. ]+$", "");
+        if (baseName.isEmpty()) baseName = "wallpaper";
+        if (baseName.length() > 64) baseName = baseName.substring(0, 64);
+        File out = new File(folder, baseName + "_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0,8) + "." + ext);
         File temp = new File(folder, out.getName() + ".part");
         try (InputStream in=getContentResolver().openInputStream(uri); OutputStream os=new FileOutputStream(temp)) {
             if (in == null) throw new IOException("无法读取所选文件");
