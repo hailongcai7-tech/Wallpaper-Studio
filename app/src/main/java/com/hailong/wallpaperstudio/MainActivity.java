@@ -3,7 +3,6 @@ package com.hailong.wallpaperstudio;
 import android.app.Activity;
 import android.app.WallpaperManager;
 import android.app.AlertDialog;
-import android.app.ProgressDialog;
 import android.content.Intent;
 import android.content.ComponentName;
 import android.graphics.Bitmap;
@@ -12,7 +11,6 @@ import android.graphics.Movie;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.*;
 import java.io.*;
 import java.util.*;
@@ -89,13 +87,14 @@ public class MainActivity extends Activity {
         String ext = "img";
         if (mime != null) {
             if (mime.equals("image/gif")) ext="gif";
-            else if (mime.startsWith("video/")) ext="mp4";
+            else if (mime.startsWith("video/")) ext=mime.equals("video/webm")?"webm":"mp4";
             else if (mime.contains("png")) ext="png";
             else if (mime.contains("webp")) ext="webp";
             else if (mime.contains("jpeg")) ext="jpg";
         }
         File out = new File(folder, "wallpaper_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0,5) + "." + ext);
         try (InputStream in=getContentResolver().openInputStream(uri); OutputStream os=new FileOutputStream(out)) {
+            if (in == null) throw new IOException("无法读取所选文件");
             byte[] buf=new byte[8192]; int n; while((n=in.read(buf))>0) os.write(buf,0,n);
         }
     }
@@ -108,6 +107,7 @@ public class MainActivity extends Activity {
             empty.setGravity(Gravity.CENTER); empty.setPadding(0,dp(38),0,dp(38)); list.addView(empty); selected=null; return;
         }
         Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
+        if (selected != null && !selected.exists()) selected = null;
         for(File f:files) {
             LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(10),dp(8),dp(8),dp(8)); row.setBackgroundColor(f.equals(selected)?0xff293342:0xff1b202b);
@@ -117,7 +117,7 @@ public class MainActivity extends Activity {
             Button pick=button(f.equals(selected)?"已选择":"选择");
             row.addView(pick); pick.setOnClickListener(v->{selected=f;refresh();});
             Button del=button("删除"); row.addView(del);
-            del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{f.delete();if(f.equals(selected))selected=null;refresh();}).show());
+            del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{if(f.delete()){if(f.equals(selected))selected=null;refresh();}else status.setText("删除失败，请稍后重试。");}).show());
         }
         if(selected==null) selected=files[0];
         addActions();
@@ -152,6 +152,7 @@ public class MainActivity extends Activity {
     private void applyBitmap(Bitmap b,int flag) {
         try { WallpaperManager.getInstance(this).setBitmap(b,null,true,flag); status.setText("已提交系统壁纸设置。"); }
         catch(Exception e){status.setText("设置失败："+e.getMessage());}
+        finally { if (b != null && !b.isRecycled()) b.recycle(); }
     }
 
     private void setLive() {

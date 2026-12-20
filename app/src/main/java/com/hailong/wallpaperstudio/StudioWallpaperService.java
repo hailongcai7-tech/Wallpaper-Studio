@@ -16,9 +16,9 @@ public class StudioWallpaperService extends WallpaperService {
         private Bitmap bitmap;
         private Movie movie;
         private MediaPlayer player;
+        private android.view.Surface videoSurface;
         private long movieStart;
         private boolean visible;
-        private float phase=0f;
         private final Runnable drawTask = new Runnable() {
             @Override public void run() { drawFrame(); if(visible && (movie!=null || bitmap!=null)) handler.postDelayed(this, 33); }
         };
@@ -34,7 +34,7 @@ public class StudioWallpaperService extends WallpaperService {
         @Override public void onSurfaceDestroyed(SurfaceHolder holder) {
             visible=false;handler.removeCallbacks(drawTask);releasePlayer();super.onSurfaceDestroyed(holder);
         }
-        @Override public void onDestroy(){handler.removeCallbacks(drawTask);releasePlayer();if(bitmap!=null)bitmap.recycle();super.onDestroy();}
+        @Override public void onDestroy(){handler.removeCallbacks(drawTask);releasePlayer();if(bitmap!=null&&!bitmap.isRecycled())bitmap.recycle();bitmap=null;movie=null;super.onDestroy();}
 
         private void loadContent() {
             if(player!=null || bitmap!=null || movie!=null) return;
@@ -45,7 +45,8 @@ public class StudioWallpaperService extends WallpaperService {
             try {
                 if(n.endsWith(".mp4")||n.endsWith(".webm")) {
                     player=new MediaPlayer();player.setDataSource(path);
-                    player.setSurface(new android.view.Surface(getSurfaceHolder().getSurface()));
+                    videoSurface=new android.view.Surface(getSurfaceHolder().getSurface());
+                    player.setSurface(videoSurface);
                     player.setLooping(true);player.setVolume(0f,0f);
                     player.setOnPreparedListener(mp->{if(visible)mp.start();});
                     player.setOnErrorListener((mp,what,extra)->{releasePlayer();return true;});
@@ -55,7 +56,10 @@ public class StudioWallpaperService extends WallpaperService {
                 } else bitmap=BitmapFactory.decodeFile(path);
             } catch(Exception e){releasePlayer();}
         }
-        private void releasePlayer(){if(player!=null){try{player.stop();}catch(Exception ignored){}try{player.release();}catch(Exception ignored){}player=null;}}
+        private void releasePlayer(){
+            if(player!=null){try{player.setSurface(null);}catch(Exception ignored){}try{player.stop();}catch(Exception ignored){}try{player.release();}catch(Exception ignored){}player=null;}
+            if(videoSurface!=null){try{videoSurface.release();}catch(Exception ignored){}videoSurface=null;}
+        }
         private void drawFrame() {
             if(!visible || player!=null)return;
             SurfaceHolder h=getSurfaceHolder(); Canvas c=null;
