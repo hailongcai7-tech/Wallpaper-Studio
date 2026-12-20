@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
     private EditText searchBox;
     private boolean favoritesOnly = false;
     private Set<String> favorites = new HashSet<>();
+    private final List<Bitmap> thumbnails = new ArrayList<>();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -235,6 +236,8 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         list.removeAllViews();
+        for (Bitmap old : thumbnails) if (old != null && !old.isRecycled()) old.recycle();
+        thumbnails.clear();
         File[] files=folder.listFiles((dir,name)->!name.endsWith(".part"));
         if(files==null || files.length==0) {
             TextView empty=text("壁纸库还是空的\n点击上方按钮添加图片或视频。",15,0xffdce2eb);
@@ -256,7 +259,7 @@ public class MainActivity extends Activity {
             row.setPadding(dp(10),dp(8),dp(8),dp(8)); row.setBackgroundColor(f.equals(selected)?0xff293342:0xff1b202b);
             LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2); rp.bottomMargin=dp(7); list.addView(row,rp);
             ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP); thumb.setBackgroundColor(0xff303846);
-            Bitmap preview=makeThumbnail(f); if(preview!=null) thumb.setImageBitmap(preview);
+            Bitmap preview=makeThumbnail(f); if(preview!=null) { thumb.setImageBitmap(preview); thumbnails.add(preview); }
             LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(dp(58),dp(58)); tp.rightMargin=dp(11); row.addView(thumb,tp);
             LinearLayout details=new LinearLayout(this); details.setOrientation(LinearLayout.VERTICAL); details.setGravity(Gravity.CENTER_VERTICAL);
             TextView name=text(f.getName(),13,0xfff2f4f8); name.setMaxLines(2); details.addView(name);
