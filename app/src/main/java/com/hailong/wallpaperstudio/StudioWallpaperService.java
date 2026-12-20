@@ -27,13 +27,35 @@ public class StudioWallpaperService extends WallpaperService {
         }
         @Override public void onVisibilityChanged(boolean v) {
             visible=v;
-            if(v){loadContent();handler.removeCallbacks(drawTask);handler.post(drawTask);if(player!=null&&!player.isPlaying())try{player.start();}catch(Exception ignored){}}
+            if(v){
+                loadContent();
+                handler.removeCallbacks(drawTask);
+                handler.post(drawTask);
+                if(player!=null&&!player.isPlaying()) {
+                    try { player.start(); } catch(IllegalStateException ignored) {}
+                }
+            }
             else {handler.removeCallbacks(drawTask);if(player!=null&&player.isPlaying())player.pause();}
         }
         @Override public void onSurfaceDestroyed(SurfaceHolder holder) {
-            visible=false;handler.removeCallbacks(drawTask);releasePlayer();super.onSurfaceDestroyed(holder);
+            visible=false;
+            handler.removeCallbacks(drawTask);
+            releasePlayer();
+            releaseVisuals();
+            super.onSurfaceDestroyed(holder);
         }
-        @Override public void onDestroy(){handler.removeCallbacks(drawTask);releasePlayer();if(bitmap!=null&&!bitmap.isRecycled())bitmap.recycle();bitmap=null;movie=null;super.onDestroy();}
+        @Override public void onDestroy(){
+            handler.removeCallbacks(drawTask);
+            releasePlayer();
+            releaseVisuals();
+            super.onDestroy();
+        }
+
+        private void releaseVisuals() {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            bitmap = null;
+            movie = null;
+        }
 
         private void loadContent() {
             if(player!=null || bitmap!=null || movie!=null) return;
@@ -46,13 +68,29 @@ public class StudioWallpaperService extends WallpaperService {
                     player=new MediaPlayer();player.setDataSource(path);
                     player.setSurface(getSurfaceHolder().getSurface());
                     player.setLooping(true);player.setVolume(0f,0f);
-                    player.setOnPreparedListener(mp->{if(visible)mp.start();});
-                    player.setOnErrorListener((mp,what,extra)->{releasePlayer();return true;});
+                    MediaPlayer createdPlayer = player;
+                    player.setOnPreparedListener(mp->{
+                        if (player == mp && visible) {
+                            try { mp.start(); } catch (IllegalStateException ignored) {}
+                        }
+                    });
+                    player.setOnErrorListener((mp,what,extra)->{
+                        if (player == mp) releasePlayer();
+                        return true;
+                    });
                     player.prepareAsync();
                 } else if(n.endsWith(".gif")) {
-                    movie=Movie.decodeFile(path);movieStart=android.os.SystemClock.uptimeMillis();
+                    movie=Movie.decodeFile(path);
+                    if (movie == null || movie.width() <= 0 || movie.height() <= 0) movie = null;
+                    else movieStart=android.os.SystemClock.uptimeMillis();
                 } else bitmap=decodeWallpaperBitmap(path);
-            } catch(Exception e){releasePlayer();}
+            } catch(OutOfMemoryError memoryError) {
+                releasePlayer();
+                releaseVisuals();
+            } catch(Exception e){
+                releasePlayer();
+                releaseVisuals();
+            }
         }
         // Decode large still images near the display resolution instead of loading
         // the original full-resolution file into memory.
