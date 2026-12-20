@@ -51,9 +51,47 @@ public class StudioWallpaperService extends WallpaperService {
                     player.prepareAsync();
                 } else if(n.endsWith(".gif")) {
                     movie=Movie.decodeFile(path);movieStart=android.os.SystemClock.uptimeMillis();
-                } else bitmap=BitmapFactory.decodeFile(path);
+                } else bitmap=decodeWallpaperBitmap(path);
             } catch(Exception e){releasePlayer();}
         }
+        // Decode large still images near the display resolution instead of loading
+        // the original full-resolution file into memory.
+        private Bitmap decodeWallpaperBitmap(String path) {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+            Rect frame = getSurfaceHolder().getSurfaceFrame();
+            int targetW = frame != null && frame.width() > 0
+                    ? frame.width() : getResources().getDisplayMetrics().widthPixels;
+            int targetH = frame != null && frame.height() > 0
+                    ? frame.height() : getResources().getDisplayMetrics().heightPixels;
+            // Keep up to 2x display resolution for the subtle zoom animation.
+            targetW = Math.max(1, targetW * 2);
+            targetH = Math.max(1, targetH * 2);
+
+            int sample = 1;
+            while (bounds.outWidth / sample > targetW * 2
+                    || bounds.outHeight / sample > targetH * 2) {
+                sample *= 2;
+            }
+            while (sample > 0) {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inSampleSize = sample;
+                options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                try {
+                    Bitmap decoded = BitmapFactory.decodeFile(path, options);
+                    if (decoded != null) return decoded;
+                } catch (OutOfMemoryError memoryError) {
+                    // Retry at a lower resolution rather than crashing the wallpaper service.
+                }
+                if (sample > (1 << 20)) break;
+                sample *= 2;
+            }
+            return null;
+        }
+
         private void releasePlayer(){
             if(player!=null){try{player.setSurface(null);}catch(Exception ignored){}try{player.stop();}catch(Exception ignored){}try{player.release();}catch(Exception ignored){}player=null;}
         }
