@@ -29,6 +29,8 @@ public class MainActivity extends Activity {
     private boolean favoritesOnly = false;
     private Set<String> favorites = new HashSet<>();
     private final List<Bitmap> thumbnails = new ArrayList<>();
+    private final android.os.Handler searchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pendingSearch = this::refresh;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -85,7 +87,10 @@ public class MainActivity extends Activity {
         });
         searchBox.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
-            public void onTextChanged(CharSequence s,int start,int before,int count) { refresh(); }
+            public void onTextChanged(CharSequence s,int start,int before,int count) {
+                searchHandler.removeCallbacks(pendingSearch);
+                searchHandler.postDelayed(pendingSearch, 250);
+            }
             public void afterTextChanged(android.text.Editable e) {}
         });
 
@@ -186,6 +191,16 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    @Override protected void onDestroy() {
+        searchHandler.removeCallbacks(pendingSearch);
+        releaseThumbnails();
+        super.onDestroy();
+    }
+
+    private void releaseThumbnails() {
+        releaseThumbnails();
+    }
+
     private Bitmap makeThumbnail(File file) {
         String n=file.getName().toLowerCase(Locale.ROOT);
         try {
@@ -212,6 +227,8 @@ public class MainActivity extends Activity {
             int sample=1; while(bounds.outWidth/sample>240 || bounds.outHeight/sample>240) sample*=2;
             BitmapFactory.Options opts=new BitmapFactory.Options(); opts.inSampleSize=sample;
             return BitmapFactory.decodeFile(file.getAbsolutePath(),opts);
+        } catch(OutOfMemoryError memoryError) {
+            return null;
         } catch(Exception ignored) { return null; }
     }
 
@@ -244,17 +261,22 @@ public class MainActivity extends Activity {
             empty.setGravity(Gravity.CENTER); empty.setPadding(0,dp(38),0,dp(38)); list.addView(empty); selected=null; return;
         }
         Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
-        if (selected != null && !selected.exists()) selected = null;
-        if (selected == null) selected = files[0];
         String query = searchBox == null ? "" : searchBox.getText().toString().trim().toLowerCase(Locale.ROOT);
         int total = files.length;
-        int shown = 0;
-        for(File f:files) {
+        List<File> visibleFiles = new ArrayList<>();
+        for (File f : files) {
             boolean favorite = favorites.contains(f.getAbsolutePath());
             String searchable = (f.getName() + " " + mediaType(f)).toLowerCase(Locale.ROOT);
             if (favoritesOnly && !favorite) continue;
             if (!query.isEmpty() && !searchable.contains(query)) continue;
-            shown++;
+            visibleFiles.add(f);
+        }
+        if (selected == null || !visibleFiles.contains(selected)) {
+            selected = visibleFiles.isEmpty() ? null : visibleFiles.get(0);
+        }
+        int shown = visibleFiles.size();
+        for(File f:visibleFiles) {
+            boolean favorite = favorites.contains(f.getAbsolutePath());
             LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(10),dp(8),dp(8),dp(8)); row.setBackgroundColor(f.equals(selected)?0xff293342:0xff1b202b);
             LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2); rp.bottomMargin=dp(7); list.addView(row,rp);
@@ -276,7 +298,14 @@ public class MainActivity extends Activity {
             Button pick=button(f.equals(selected)?"已选择":"选择"); row.addView(pick);
             pick.setOnClickListener(v->{selected=f;refresh();});
             Button del=button("删除"); row.addView(del);
-            del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{if(f.delete()){if(f.equals(selected))selected=null;refresh();}else status.setText("删除失败，请稍后重试。");}).show());
+            del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{
+                if(f.delete()){
+                    favorites.remove(f.getAbsolutePath());
+                    getSharedPreferences("wallpaper_library", MODE_PRIVATE).edit().putStringSet("favorites", new HashSet<>(favorites)).apply();
+                    if(f.equals(selected))selected=null;
+                    refresh();
+                } else status.setText("删除失败，请稍后重试。");
+            }).show());
         }
         if (shown == 0) {
             TextView empty = text(favoritesOnly ? "还没有收藏的壁纸。" : "没有找到匹配的壁纸。", 14, 0xffc5ceda);
@@ -287,7 +316,7 @@ public class MainActivity extends Activity {
         TextView count = text("显示 " + shown + " / " + total + " 张壁纸", 11, 0xff8792a2);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
         cp.topMargin = dp(6); cp.bottomMargin = dp(8); list.addView(count, cp);
-        addActions();
+        if (selected != null) addActions();
     }
 
     private void addActions() {
