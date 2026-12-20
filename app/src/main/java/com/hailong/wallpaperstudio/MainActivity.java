@@ -137,6 +137,7 @@ public class MainActivity extends Activity {
         }
 
         status.setText("正在导入 " + selectedUris.size() + " 个文件，请稍候…");
+        refreshGeneration++; // Skip thumbnails queued for the previous list while importing.
         mediaExecutor.execute(() -> {
             int success = 0, failed = 0;
             for (Uri uri : selectedUris) {
@@ -207,7 +208,10 @@ public class MainActivity extends Activity {
         try (InputStream in=getContentResolver().openInputStream(uri); OutputStream os=new FileOutputStream(temp)) {
             if (in == null) throw new IOException("无法读取所选文件");
             byte[] buf=new byte[16384]; int n;
-            while((n=in.read(buf))!=-1) os.write(buf,0,n);
+            while((n=in.read(buf))!=-1) {
+                if (Thread.currentThread().isInterrupted()) throw new IOException("导入已取消");
+                os.write(buf,0,n);
+            }
             os.flush();
         } catch(Exception e) { temp.delete(); throw e; }
         if (temp.length() <= 0) { temp.delete(); throw new IOException("所选文件为空，无法导入"); }
