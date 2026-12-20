@@ -29,6 +29,8 @@ public class MainActivity extends Activity {
     private boolean favoritesOnly = false;
     private Set<String> favorites = new HashSet<>();
     private final List<Bitmap> thumbnails = new ArrayList<>();
+    private final java.util.concurrent.ExecutorService thumbnailExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile int refreshGeneration = 0;
     private final android.os.Handler searchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable pendingSearch = this::refresh;
 
@@ -229,6 +231,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         searchHandler.removeCallbacks(pendingSearch);
+        refreshGeneration++;
+        thumbnailExecutor.shutdownNow();
         releaseThumbnails();
         super.onDestroy();
     }
@@ -282,6 +286,7 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        final int generation = ++refreshGeneration;
         list.removeAllViews();
         releaseThumbnails();
         File[] files=folder.listFiles((dir,name)->!name.endsWith(".part"));
@@ -310,7 +315,21 @@ public class MainActivity extends Activity {
             row.setPadding(dp(10),dp(8),dp(8),dp(8)); row.setBackgroundColor(f.equals(selected)?0xff293342:0xff1b202b);
             LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2); rp.bottomMargin=dp(7); list.addView(row,rp);
             ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP); thumb.setBackgroundColor(0xff303846);
-            Bitmap preview=makeThumbnail(f); if(preview!=null) { thumb.setImageBitmap(preview); thumbnails.add(preview); }
+            // Decode thumbnails away from the UI thread so large photos, GIFs,
+            // and video frames do not freeze scrolling or block the first screen.
+            thumbnailExecutor.execute(() -> {
+                if (generation != refreshGeneration) return;
+                Bitmap preview = makeThumbnail(f);
+                if (preview == null) return;
+                runOnUiThread(() -> {
+                    if (generation != refreshGeneration || isFinishing() || isDestroyed()) {
+                        if (!preview.isRecycled()) preview.recycle();
+                        return;
+                    }
+                    thumb.setImageBitmap(preview);
+                    thumbnails.add(preview);
+                });
+            });
             LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(dp(58),dp(58)); tp.rightMargin=dp(11); row.addView(thumb,tp);
             LinearLayout details=new LinearLayout(this); details.setOrientation(LinearLayout.VERTICAL); details.setGravity(Gravity.CENTER_VERTICAL);
             TextView name=text(f.getName(),13,0xfff2f4f8); name.setMaxLines(2); details.addView(name);
