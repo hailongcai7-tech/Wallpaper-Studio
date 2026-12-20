@@ -16,7 +16,6 @@ public class StudioWallpaperService extends WallpaperService {
         private Bitmap bitmap;
         private Movie movie;
         private MediaPlayer player;
-        private android.view.Surface videoSurface;
         private long movieStart;
         private boolean visible;
         private final Runnable drawTask = new Runnable() {
@@ -45,8 +44,7 @@ public class StudioWallpaperService extends WallpaperService {
             try {
                 if(n.endsWith(".mp4")||n.endsWith(".webm")) {
                     player=new MediaPlayer();player.setDataSource(path);
-                    videoSurface=new android.view.Surface(getSurfaceHolder().getSurface());
-                    player.setSurface(videoSurface);
+                    player.setSurface(getSurfaceHolder().getSurface());
                     player.setLooping(true);player.setVolume(0f,0f);
                     player.setOnPreparedListener(mp->{if(visible)mp.start();});
                     player.setOnErrorListener((mp,what,extra)->{releasePlayer();return true;});
@@ -58,7 +56,6 @@ public class StudioWallpaperService extends WallpaperService {
         }
         private void releasePlayer(){
             if(player!=null){try{player.setSurface(null);}catch(Exception ignored){}try{player.stop();}catch(Exception ignored){}try{player.release();}catch(Exception ignored){}player=null;}
-            if(videoSurface!=null){try{videoSurface.release();}catch(Exception ignored){}videoSurface=null;}
         }
         private void drawFrame() {
             if(!visible || player!=null)return;
