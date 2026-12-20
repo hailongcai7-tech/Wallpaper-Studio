@@ -106,16 +106,28 @@ public class MainActivity extends Activity {
                 android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
                 try {
                     retriever.setDataSource(file.getAbsolutePath());
-                    return retriever.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    Bitmap frame;
+                    if (android.os.Build.VERSION.SDK_INT >= 27) {
+                        frame = retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 240);
+                    } else {
+                        frame = retriever.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                        frame = scaleThumbnail(frame);
+                    }
+                    return frame;
                 } finally { retriever.release(); }
             }
             if(n.endsWith(".gif")) {
                 try(InputStream in=new FileInputStream(file)) {
                     Movie movie=Movie.decodeStream(in);
                     if(movie==null) return null;
-                    Bitmap b=Bitmap.createBitmap(Math.max(1,movie.width()),Math.max(1,movie.height()),Bitmap.Config.ARGB_8888);
+                    int w=Math.max(1,Math.min(240,movie.width()));
+                    float scale=w/(float)Math.max(1,movie.width());
+                    int h=Math.max(1,Math.round(movie.height()*scale));
+                    Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
                     movie.setTime(0);
-                    movie.draw(new android.graphics.Canvas(b),0,0);
+                    android.graphics.Canvas canvas=new android.graphics.Canvas(b);
+                    canvas.scale(scale,scale);
+                    movie.draw(canvas,0,0);
                     return b;
                 }
             }
@@ -128,6 +140,16 @@ public class MainActivity extends Activity {
             options.inSampleSize=sample;
             return BitmapFactory.decodeFile(file.getAbsolutePath(),options);
         } catch(Exception ignored) { return null; }
+    }
+
+    private Bitmap scaleThumbnail(Bitmap source) {
+        if(source==null) return null;
+        int max=Math.max(source.getWidth(),source.getHeight());
+        if(max<=240) return source;
+        float scale=240f/max;
+        Bitmap scaled=Bitmap.createScaledBitmap(source,Math.max(1,Math.round(source.getWidth()*scale)),Math.max(1,Math.round(source.getHeight()*scale)),true);
+        if(scaled!=source) source.recycle();
+        return scaled;
     }
 
     private String mediaType(File file) {
