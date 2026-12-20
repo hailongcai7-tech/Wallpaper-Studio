@@ -5,18 +5,22 @@ import android.app.WallpaperManager;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.ComponentName;
+import android.content.ContentResolver;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Movie;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.widget.*;
 import java.io.*;
 import java.util.*;
 
 public class MainActivity extends Activity {
-    private static final int PICK_MEDIA = 41;
+    private static final int PICK_IMAGES = 41;
+    private static final int PICK_MOTION = 42;
     private LinearLayout list;
     private TextView status;
     private File folder;
@@ -37,6 +41,7 @@ public class MainActivity extends Activity {
     private Button button(String s) {
         Button b = new Button(this); b.setText(s); b.setAllCaps(false); return b;
     }
+
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
@@ -47,118 +52,155 @@ public class MainActivity extends Activity {
         TextView sub = text("静态与动态壁纸 · 私人本地壁纸库", 13, 0xff9ba6b6);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2); sp.bottomMargin=dp(20); root.addView(sub,sp);
 
-        Button add = button("＋ 导入图片 / GIF / 视频");
-        add.setTextColor(0xff151a20); add.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffc9f477));
-        root.addView(add); add.setOnClickListener(v -> chooseMedia());
+        Button addImages = button("＋ 添加静态图片（JPG / PNG / WebP / GIF）");
+        addImages.setTextColor(0xff151a20);
+        addImages.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffc9f477));
+        root.addView(addImages); addImages.setOnClickListener(v -> chooseImages());
 
-        status = text("选择一张壁纸，然后设置为桌面或动态壁纸。", 12, 0xffaab3c1);
+        Button addMotion = button("＋ 添加动态壁纸（视频）");
+        root.addView(addMotion); addMotion.setOnClickListener(v -> chooseMotion());
+
+        status = text("图片和视频分开导入。添加多张壁纸时，已有内容不会被覆盖。", 12, 0xffaab3c1);
         LinearLayout.LayoutParams st = new LinearLayout.LayoutParams(-1,-2); st.topMargin=dp(15); st.bottomMargin=dp(8); root.addView(status,st);
-
         list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); root.addView(list);
 
-        TextView note = text("提示：静态壁纸可设置到桌面/锁屏；GIF 和视频可作为动态壁纸播放。动态壁纸由 Android 系统预览并确认。", 12, 0xff8792a2);
+        TextView note = text("静态图片可设置为桌面或锁屏；GIF 和视频可设置为动态壁纸。", 12, 0xff8792a2);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1,-2); np.topMargin=dp(20); root.addView(note,np);
         setContentView(scroll);
     }
 
-    private void chooseMedia() {
+    private void chooseImages() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("*/*");
-        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*","video/mp4","video/webm"});
+        i.setType("image/*");
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-        startActivityForResult(i, PICK_MEDIA);
+        startActivityForResult(i, PICK_IMAGES);
+    }
+
+    private void chooseMotion() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("video/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/mp4", "video/webm"});
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(i, PICK_MOTION);
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
-        if (requestCode != PICK_MEDIA || resultCode != RESULT_OK || data == null) return;
-        try {
-            if (data.getClipData() != null) {
-                for (int n=0;n<data.getClipData().getItemCount();n++) copyUri(data.getClipData().getItemAt(n).getUri());
-            } else if (data.getData()!=null) copyUri(data.getData());
-            refresh();
-            status.setText("导入完成。壁纸保存在本机应用空间。");
-        } catch(Exception e) { status.setText("导入失败：" + e.getMessage()); }
+        if ((requestCode != PICK_IMAGES && requestCode != PICK_MOTION) || resultCode != RESULT_OK || data == null) return;
+        int success = 0, failed = 0;
+        ClipDataCompat items = new ClipDataCompat(data);
+        for (int n=0; n<items.count(); n++) {
+            Uri uri = items.get(n);
+            try {
+                if (uri != null && copyUri(uri, requestCode == PICK_IMAGES)) success++;
+                else failed++;
+            } catch(Exception e) { failed++; }
+        }
+        refresh();
+        if (failed == 0) status.setText("成功导入 " + success + " 个文件。");
+        else status.setText("成功导入 " + success + " 个，失败 " + failed + " 个；其余文件已保留。请检查失败文件格式或重新选择。");
     }
 
-    private void copyUri(Uri uri) throws Exception {
+    // Normalizes both single-select and multi-select results from Android document providers.
+    private static class ClipDataCompat {
+        private final Intent data;
+        ClipDataCompat(Intent data) { this.data = data; }
+        int count() { return data.getClipData() != null ? data.getClipData().getItemCount() : (data.getData() != null ? 1 : 0); }
+        Uri get(int index) {
+            if (data.getClipData() != null) return data.getClipData().getItemAt(index).getUri();
+            return index == 0 ? data.getData() : null;
+        }
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch(Exception ignored) {}
+        return null;
+    }
+
+    private String extensionFor(Uri uri, boolean imagePicker) {
+        String name = displayName(uri);
+        if (name != null && name.lastIndexOf('.') >= 0) {
+            String ext = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+            if (ext.matches("[a-z0-9]{2,6}")) return ext;
+        }
         String mime = getContentResolver().getType(uri);
-        String ext = "img";
         if (mime != null) {
-            if (mime.equals("image/gif")) ext="gif";
-            else if (mime.startsWith("video/")) ext=mime.equals("video/webm")?"webm":"mp4";
-            else if (mime.contains("png")) ext="png";
-            else if (mime.contains("webp")) ext="webp";
-            else if (mime.contains("jpeg")) ext="jpg";
+            if (mime.equalsIgnoreCase("image/jpeg")) return "jpg";
+            if (mime.equalsIgnoreCase("image/png")) return "png";
+            if (mime.equalsIgnoreCase("image/webp")) return "webp";
+            if (mime.equalsIgnoreCase("image/gif")) return "gif";
+            if (mime.equalsIgnoreCase("video/webm")) return "webm";
+            if (mime.equalsIgnoreCase("video/mp4")) return "mp4";
         }
-        File out = new File(folder, "wallpaper_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0,5) + "." + ext);
-        try (InputStream in=getContentResolver().openInputStream(uri); OutputStream os=new FileOutputStream(out)) {
+        return imagePicker ? "jpg" : "mp4";
+    }
+
+    private boolean copyUri(Uri uri, boolean imagePicker) throws Exception {
+        String ext = extensionFor(uri, imagePicker);
+        if (imagePicker && !(ext.equals("jpg") || ext.equals("jpeg") || ext.equals("png") || ext.equals("webp") || ext.equals("gif"))) {
+            throw new IOException("不支持的图片格式");
+        }
+        if (!imagePicker && !(ext.equals("mp4") || ext.equals("webm"))) {
+            throw new IOException("请选择 MP4 或 WebM 视频");
+        }
+        File out = new File(folder, "wallpaper_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0,8) + "." + ext);
+        File temp = new File(folder, out.getName() + ".part");
+        try (InputStream in=getContentResolver().openInputStream(uri); OutputStream os=new FileOutputStream(temp)) {
             if (in == null) throw new IOException("无法读取所选文件");
-            byte[] buf=new byte[8192]; int n; while((n=in.read(buf))>0) os.write(buf,0,n);
-        }
+            byte[] buf=new byte[16384]; int n;
+            while((n=in.read(buf))!=-1) os.write(buf,0,n);
+            os.flush();
+        } catch(Exception e) { temp.delete(); throw e; }
+        if (!temp.renameTo(out)) { temp.delete(); throw new IOException("保存文件失败"); }
+        return true;
     }
 
     private Bitmap makeThumbnail(File file) {
         String n=file.getName().toLowerCase(Locale.ROOT);
         try {
             if(n.endsWith(".mp4") || n.endsWith(".webm")) {
-                android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+                android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
                 try {
-                    retriever.setDataSource(file.getAbsolutePath());
-                    Bitmap frame;
-                    if (android.os.Build.VERSION.SDK_INT >= 27) {
-                        frame = retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 240);
-                    } else {
-                        frame = retriever.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                        frame = scaleThumbnail(frame);
-                    }
-                    return frame;
-                } finally { retriever.release(); }
+                    r.setDataSource(file.getAbsolutePath());
+                    if (android.os.Build.VERSION.SDK_INT >= 27)
+                        return r.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 240);
+                    return scaleThumbnail(r.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC));
+                } finally { r.release(); }
             }
             if(n.endsWith(".gif")) {
                 try(InputStream in=new FileInputStream(file)) {
-                    Movie movie=Movie.decodeStream(in);
-                    if(movie==null) return null;
-                    int w=Math.max(1,Math.min(240,movie.width()));
-                    float scale=w/(float)Math.max(1,movie.width());
-                    int h=Math.max(1,Math.round(movie.height()*scale));
-                    Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-                    movie.setTime(0);
-                    android.graphics.Canvas canvas=new android.graphics.Canvas(b);
-                    canvas.scale(scale,scale);
-                    movie.draw(canvas,0,0);
-                    return b;
+                    Movie m=Movie.decodeStream(in); if(m==null) return null;
+                    float scale=Math.min(1f,240f/Math.max(1,m.width()));
+                    Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(m.width()*scale)),Math.max(1,Math.round(m.height()*scale)),Bitmap.Config.ARGB_8888);
+                    m.setTime(0); android.graphics.Canvas c=new android.graphics.Canvas(b); c.scale(scale,scale); m.draw(c,0,0); return b;
                 }
             }
-            BitmapFactory.Options bounds=new BitmapFactory.Options();
-            bounds.inJustDecodeBounds=true;
+            BitmapFactory.Options bounds=new BitmapFactory.Options(); bounds.inJustDecodeBounds=true;
             BitmapFactory.decodeFile(file.getAbsolutePath(),bounds);
-            int sample=1;
-            while(bounds.outWidth/sample>240 || bounds.outHeight/sample>240) sample*=2;
-            BitmapFactory.Options options=new BitmapFactory.Options();
-            options.inSampleSize=sample;
-            return BitmapFactory.decodeFile(file.getAbsolutePath(),options);
+            if(bounds.outWidth<=0 || bounds.outHeight<=0) return null;
+            int sample=1; while(bounds.outWidth/sample>240 || bounds.outHeight/sample>240) sample*=2;
+            BitmapFactory.Options opts=new BitmapFactory.Options(); opts.inSampleSize=sample;
+            return BitmapFactory.decodeFile(file.getAbsolutePath(),opts);
         } catch(Exception ignored) { return null; }
     }
 
     private Bitmap scaleThumbnail(Bitmap source) {
         if(source==null) return null;
-        int max=Math.max(source.getWidth(),source.getHeight());
-        if(max<=240) return source;
-        float scale=240f/max;
-        Bitmap scaled=Bitmap.createScaledBitmap(source,Math.max(1,Math.round(source.getWidth()*scale)),Math.max(1,Math.round(source.getHeight()*scale)),true);
-        if(scaled!=source) source.recycle();
-        return scaled;
+        int max=Math.max(source.getWidth(),source.getHeight()); if(max<=240) return source;
+        float s=240f/max;
+        Bitmap scaled=Bitmap.createScaledBitmap(source,Math.max(1,Math.round(source.getWidth()*s)),Math.max(1,Math.round(source.getHeight()*s)),true);
+        if(scaled!=source) source.recycle(); return scaled;
     }
 
-    private String mediaType(File file) {
-        String n=file.getName().toLowerCase(Locale.ROOT);
-        if(n.endsWith(".gif")) return "GIF 动图";
-        if(n.endsWith(".mp4") || n.endsWith(".webm")) return "视频动态壁纸";
-        return "静态图片";
+    private boolean isVideo(File f) {
+        String n=f.getName().toLowerCase(Locale.ROOT); return n.endsWith(".mp4") || n.endsWith(".webm");
     }
-
+    private boolean isGif(File f) { return f.getName().toLowerCase(Locale.ROOT).endsWith(".gif"); }
+    private String mediaType(File f) { return isVideo(f) ? "视频动态壁纸" : (isGif(f) ? "GIF 动图" : "静态图片"); }
     private String formatSize(long bytes) {
         if(bytes < 1024) return bytes+" B";
         if(bytes < 1024*1024) return String.format(Locale.ROOT,"%.0f KB",bytes/1024.0);
@@ -167,41 +209,31 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         list.removeAllViews();
-        File[] files=folder.listFiles();
+        File[] files=folder.listFiles((dir,name)->!name.endsWith(".part"));
         if(files==null || files.length==0) {
-            TextView empty=text("壁纸库还是空的\n点击上方按钮添加自己的图片或视频。",15,0xffdce2eb);
+            TextView empty=text("壁纸库还是空的\n点击上方按钮添加图片或视频。",15,0xffdce2eb);
             empty.setGravity(Gravity.CENTER); empty.setPadding(0,dp(38),0,dp(38)); list.addView(empty); selected=null; return;
         }
         Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
         if (selected != null && !selected.exists()) selected = null;
+        if (selected == null) selected = files[0];
         for(File f:files) {
             LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(10),dp(8),dp(8),dp(8)); row.setBackgroundColor(f.equals(selected)?0xff293342:0xff1b202b);
             LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2); rp.bottomMargin=dp(7); list.addView(row,rp);
-            ImageView thumb = new ImageView(this);
-            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            thumb.setBackgroundColor(0xff303846);
-            Bitmap preview = makeThumbnail(f);
-            if (preview != null) thumb.setImageBitmap(preview);
-            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(58), dp(58));
-            tp.rightMargin = dp(11);
-            row.addView(thumb, tp);
-
-            LinearLayout details = new LinearLayout(this);
-            details.setOrientation(LinearLayout.VERTICAL);
-            details.setGravity(Gravity.CENTER_VERTICAL);
-            TextView name=text(f.getName(),13,0xfff2f4f8); name.setMaxLines(2);
-            details.addView(name);
+            ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP); thumb.setBackgroundColor(0xff303846);
+            Bitmap preview=makeThumbnail(f); if(preview!=null) thumb.setImageBitmap(preview);
+            LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(dp(58),dp(58)); tp.rightMargin=dp(11); row.addView(thumb,tp);
+            LinearLayout details=new LinearLayout(this); details.setOrientation(LinearLayout.VERTICAL); details.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name=text(f.getName(),13,0xfff2f4f8); name.setMaxLines(2); details.addView(name);
             TextView meta=text(mediaType(f)+" · "+formatSize(f.length()),11,0xff9ba6b6);
-            LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,-2); mp.topMargin=dp(4);
-            details.addView(meta,mp);
+            LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,-2); mp.topMargin=dp(4); details.addView(meta,mp);
             row.addView(details,new LinearLayout.LayoutParams(0,-2,1));
-            Button pick=button(f.equals(selected)?"已选择":"选择");
-            row.addView(pick); pick.setOnClickListener(v->{selected=f;refresh();});
+            Button pick=button(f.equals(selected)?"已选择":"选择"); row.addView(pick);
+            pick.setOnClickListener(v->{selected=f;refresh();});
             Button del=button("删除"); row.addView(del);
             del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{if(f.delete()){if(f.equals(selected))selected=null;refresh();}else status.setText("删除失败，请稍后重试。");}).show());
         }
-        if(selected==null) selected=files[0];
         addActions();
     }
 
@@ -210,29 +242,39 @@ public class MainActivity extends Activity {
         Button stat=button("设置为静态壁纸（桌面 / 锁屏）");
         Button live=button("设置为动态壁纸");
         actions.addView(stat); actions.addView(live); list.addView(actions);
-        stat.setOnClickListener(v->setStatic());
-        live.setOnClickListener(v->setLive());
+        stat.setOnClickListener(v->setStatic()); live.setOnClickListener(v->setLive());
     }
 
     private void setStatic() {
         if(selected==null){status.setText("请先导入并选择壁纸。");return;}
+        if(isVideo(selected)){status.setText("当前选择的是视频，请选择 JPG、PNG、WebP 或 GIF 图片设置静态壁纸。");return;}
         try {
             Bitmap bitmap;
-            String n=selected.getName().toLowerCase(Locale.ROOT);
-            if(n.endsWith(".gif")) {
-                try(InputStream in=new FileInputStream(selected)){ Movie m=Movie.decodeStream(in); if(m==null) throw new Exception("无法读取 GIF"); bitmap=Bitmap.createBitmap(Math.max(1,m.width()),Math.max(1,m.height()),Bitmap.Config.ARGB_8888); android.graphics.Canvas c=new android.graphics.Canvas(bitmap); m.setTime(0); m.draw(c,0,0); }
+            if(isGif(selected)) {
+                try(InputStream in=new FileInputStream(selected)) {
+                    Movie m=Movie.decodeStream(in); if(m==null) throw new Exception("无法读取 GIF");
+                    bitmap=Bitmap.createBitmap(Math.max(1,m.width()),Math.max(1,m.height()),Bitmap.Config.ARGB_8888);
+                    android.graphics.Canvas c=new android.graphics.Canvas(bitmap); m.setTime(0); m.draw(c,0,0);
+                }
             } else {
-                bitmap=BitmapFactory.decodeFile(selected.getAbsolutePath());
-                if(bitmap==null) throw new Exception("此文件不是可用的静态图片");
+                BitmapFactory.Options bounds=new BitmapFactory.Options(); bounds.inJustDecodeBounds=true;
+                BitmapFactory.decodeFile(selected.getAbsolutePath(),bounds);
+                if(bounds.outWidth<=0 || bounds.outHeight<=0) throw new Exception("无法识别图片，请尝试 JPG 或 PNG 格式");
+                int sample=1; while(bounds.outWidth/sample>4096 || bounds.outHeight/sample>4096) sample*=2;
+                BitmapFactory.Options opts=new BitmapFactory.Options(); opts.inSampleSize=sample;
+                bitmap=BitmapFactory.decodeFile(selected.getAbsolutePath(),opts);
+                if(bitmap==null) throw new Exception("图片解码失败");
             }
+            final Bitmap chosen=bitmap;
             new AlertDialog.Builder(this).setTitle("设置静态壁纸").setMessage("选择应用位置")
-                .setNegativeButton("取消",null)
-                .setPositiveButton("桌面",(d,w)->applyBitmap(bitmap,WallpaperManager.FLAG_SYSTEM))
-                .setNeutralButton("锁屏",(d,w)->applyBitmap(bitmap,WallpaperManager.FLAG_LOCK)).show();
+                .setNegativeButton("取消",(d,w)->{if(!chosen.isRecycled())chosen.recycle();})
+                .setPositiveButton("桌面",(d,w)->applyBitmap(chosen,WallpaperManager.FLAG_SYSTEM))
+                .setNeutralButton("锁屏",(d,w)->applyBitmap(chosen,WallpaperManager.FLAG_LOCK)).show();
         } catch(Exception e){status.setText("设置失败："+e.getMessage());}
     }
+
     private void applyBitmap(Bitmap b,int flag) {
-        try { WallpaperManager.getInstance(this).setBitmap(b,null,true,flag); status.setText("已提交系统壁纸设置。"); }
+        try { WallpaperManager.getInstance(this).setBitmap(b,null,true,flag); status.setText("静态壁纸设置成功。"); }
         catch(Exception e){status.setText("设置失败："+e.getMessage());}
         finally { if (b != null && !b.isRecycled()) b.recycle(); }
     }
