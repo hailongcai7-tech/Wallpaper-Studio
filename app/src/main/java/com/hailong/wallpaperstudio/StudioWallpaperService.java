@@ -68,7 +68,6 @@ public class StudioWallpaperService extends WallpaperService {
                     player=new MediaPlayer();player.setDataSource(path);
                     player.setSurface(getSurfaceHolder().getSurface());
                     player.setLooping(true);player.setVolume(0f,0f);
-                    MediaPlayer createdPlayer = player;
                     player.setOnPreparedListener(mp->{
                         if (player == mp && visible) {
                             try { mp.start(); } catch (IllegalStateException ignored) {}
