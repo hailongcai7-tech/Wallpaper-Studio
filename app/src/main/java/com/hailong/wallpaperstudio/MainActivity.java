@@ -302,28 +302,61 @@ public class MainActivity extends Activity {
         if(selected==null){status.setText("请先导入并选择壁纸。");return;}
         if(isVideo(selected)){status.setText("当前选择的是视频，请选择 JPG、PNG、WebP 或 GIF 图片设置静态壁纸。");return;}
         try {
-            Bitmap bitmap;
-            if(isGif(selected)) {
-                try(InputStream in=new FileInputStream(selected)) {
-                    Movie m=Movie.decodeStream(in); if(m==null) throw new Exception("无法读取 GIF");
-                    bitmap=Bitmap.createBitmap(Math.max(1,m.width()),Math.max(1,m.height()),Bitmap.Config.ARGB_8888);
-                    android.graphics.Canvas c=new android.graphics.Canvas(bitmap); m.setTime(0); m.draw(c,0,0);
-                }
-            } else {
-                BitmapFactory.Options bounds=new BitmapFactory.Options(); bounds.inJustDecodeBounds=true;
-                BitmapFactory.decodeFile(selected.getAbsolutePath(),bounds);
-                if(bounds.outWidth<=0 || bounds.outHeight<=0) throw new Exception("无法识别图片，请尝试 JPG 或 PNG 格式");
-                int sample=1; while(bounds.outWidth/sample>4096 || bounds.outHeight/sample>4096) sample*=2;
-                BitmapFactory.Options opts=new BitmapFactory.Options(); opts.inSampleSize=sample;
-                bitmap=BitmapFactory.decodeFile(selected.getAbsolutePath(),opts);
-                if(bitmap==null) throw new Exception("图片解码失败");
-            }
+            Bitmap bitmap = isGif(selected) ? decodeGifFirstFrame(selected) : decodeStaticImage(selected);
+            if (bitmap == null) throw new Exception("图片解码失败，请尝试其他图片格式或较小的图片");
             final Bitmap chosen=bitmap;
-            new AlertDialog.Builder(this).setTitle("设置静态壁纸").setMessage("选择应用位置")
+            AlertDialog dialog = new AlertDialog.Builder(this).setTitle("设置静态壁纸").setMessage("选择应用位置")
                 .setNegativeButton("取消",(d,w)->{if(!chosen.isRecycled())chosen.recycle();})
                 .setPositiveButton("桌面",(d,w)->applyBitmap(chosen,WallpaperManager.FLAG_SYSTEM))
-                .setNeutralButton("锁屏",(d,w)->applyBitmap(chosen,WallpaperManager.FLAG_LOCK)).show();
+                .setNeutralButton("锁屏",(d,w)->applyBitmap(chosen,WallpaperManager.FLAG_LOCK)).create();
+            dialog.setOnCancelListener(d->{if(!chosen.isRecycled())chosen.recycle();});
+            dialog.show();
         } catch(Exception e){status.setText("设置失败："+e.getMessage());}
+    }
+
+    // Decode large still images with progressively stronger sampling if memory is tight.
+    private Bitmap decodeStaticImage(File file) throws IOException {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0)
+            throw new IOException("无法识别图片，请尝试 JPG 或 PNG 格式");
+
+        int sample = 1;
+        while (bounds.outWidth / sample > 4096 || bounds.outHeight / sample > 4096) sample *= 2;
+        while (sample > 0) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            try {
+                Bitmap decoded = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+                if (decoded != null) return decoded;
+            } catch (OutOfMemoryError memoryError) {
+                // Retry below with a smaller decoded image instead of crashing the activity.
+            }
+            if (sample >= 1 << 20) break;
+            sample *= 2;
+        }
+        throw new IOException("图片过大或手机内存不足，无法解码");
+    }
+
+    // Movie decodes the GIF stream, but the output bitmap is bounded to 4096px per side.
+    private Bitmap decodeGifFirstFrame(File file) throws IOException {
+        try (InputStream in = new FileInputStream(file)) {
+            Movie movie = Movie.decodeStream(in);
+            if (movie == null || movie.width() <= 0 || movie.height() <= 0)
+                throw new IOException("无法读取 GIF");
+            float scale = Math.min(1f, 4096f / Math.max(movie.width(), movie.height()));
+            int width = Math.max(1, Math.round(movie.width() * scale));
+            int height = Math.max(1, Math.round(movie.height() * scale));
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+            canvas.scale(scale, scale);
+            movie.setTime(0);
+            movie.draw(canvas, 0, 0);
+            return bitmap;
+        } catch (OutOfMemoryError memoryError) {
+            throw new IOException("GIF 图片过大或手机内存不足，无法解码");
+        }
     }
 
     private void applyBitmap(Bitmap b,int flag) {
