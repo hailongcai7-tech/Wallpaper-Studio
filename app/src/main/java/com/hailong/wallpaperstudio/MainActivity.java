@@ -337,8 +337,8 @@ public class MainActivity extends Activity {
             Button del=button("删除"); row.addView(del);
             del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{
                 String configuredLivePath = getSharedPreferences("wallpaper", MODE_PRIVATE).getString("path", null);
-                if (f.getAbsolutePath().equals(configuredLivePath)) {
-                    status.setText("这张壁纸当前被设置为动态壁纸，暂时不能删除。请先设置另一张动态壁纸，再删除它。");
+                if (f.getAbsolutePath().equals(configuredLivePath) && isStudioLiveWallpaperActive()) {
+                    status.setText("这张壁纸当前正在作为动态壁纸使用，暂时不能删除。请先更换壁纸，再删除它。");
                     return;
                 }
                 if(f.delete()){
@@ -359,6 +359,21 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
         cp.topMargin = dp(6); cp.bottomMargin = dp(8); list.addView(count, cp);
         if (selected != null) addActions();
+    }
+
+    // The stored path can remain after the user cancels the system preview or
+    // switches to a static wallpaper. Only block deletion while our service is active.
+    private boolean isStudioLiveWallpaperActive() {
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            try {
+                android.app.WallpaperInfo info = WallpaperManager.getInstance(this).getWallpaperInfo();
+                return info != null && new ComponentName(this, StudioWallpaperService.class).equals(info.getComponent());
+            } catch (RuntimeException ignored) {
+                return false;
+            }
+        }
+        // On older Android versions, retain the conservative protection.
+        return true;
     }
 
     private void addActions() {
