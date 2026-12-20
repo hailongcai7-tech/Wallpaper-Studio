@@ -187,6 +187,7 @@ public class MainActivity extends Activity {
             while((n=in.read(buf))!=-1) os.write(buf,0,n);
             os.flush();
         } catch(Exception e) { temp.delete(); throw e; }
+        if (temp.length() <= 0) { temp.delete(); throw new IOException("所选文件为空，无法导入"); }
         if (!temp.renameTo(out)) { temp.delete(); throw new IOException("保存文件失败"); }
         return true;
     }
@@ -216,8 +217,9 @@ public class MainActivity extends Activity {
             }
             if(n.endsWith(".gif")) {
                 try(InputStream in=new FileInputStream(file)) {
-                    Movie m=Movie.decodeStream(in); if(m==null) return null;
-                    float scale=Math.min(1f,240f/Math.max(1,m.width()));
+                    Movie m=Movie.decodeStream(in);
+                    if(m==null || m.width()<=0 || m.height()<=0) return null;
+                    float scale=Math.min(1f,240f/Math.max(m.width(),m.height()));
                     Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(m.width()*scale)),Math.max(1,Math.round(m.height()*scale)),Bitmap.Config.ARGB_8888);
                     m.setTime(0); android.graphics.Canvas c=new android.graphics.Canvas(b); c.scale(scale,scale); m.draw(c,0,0); return b;
                 }
@@ -299,6 +301,11 @@ public class MainActivity extends Activity {
             pick.setOnClickListener(v->{selected=f;refresh();});
             Button del=button("删除"); row.addView(del);
             del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{
+                String configuredLivePath = getSharedPreferences("wallpaper", MODE_PRIVATE).getString("path", null);
+                if (f.getAbsolutePath().equals(configuredLivePath)) {
+                    status.setText("这张壁纸当前被设置为动态壁纸，暂时不能删除。请先设置另一张动态壁纸，再删除它。");
+                    return;
+                }
                 if(f.delete()){
                     favorites.remove(f.getAbsolutePath());
                     getSharedPreferences("wallpaper_library", MODE_PRIVATE).edit().putStringSet("favorites", new HashSet<>(favorites)).apply();
