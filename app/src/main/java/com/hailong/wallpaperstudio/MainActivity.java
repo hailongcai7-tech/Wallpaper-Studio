@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
     private boolean favoritesOnly = false;
     private Set<String> favorites = new HashSet<>();
     private final List<Bitmap> thumbnails = new ArrayList<>();
-    private final java.util.concurrent.ExecutorService thumbnailExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService mediaExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
     private volatile int refreshGeneration = 0;
     private final android.os.Handler searchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable pendingSearch = this::refresh;
@@ -123,18 +123,39 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
         if ((requestCode != PICK_IMAGES && requestCode != PICK_MOTION) || resultCode != RESULT_OK || data == null) return;
-        int success = 0, failed = 0;
+
+        final boolean imagePicker = requestCode == PICK_IMAGES;
+        List<Uri> selectedUris = new ArrayList<>();
         ClipDataCompat items = new ClipDataCompat(data);
-        for (int n=0; n<items.count(); n++) {
+        for (int n = 0; n < items.count(); n++) {
             Uri uri = items.get(n);
-            try {
-                if (uri != null && copyUri(uri, requestCode == PICK_IMAGES)) success++;
-                else failed++;
-            } catch(Exception e) { failed++; }
+            if (uri != null) selectedUris.add(uri);
         }
-        refresh();
-        if (failed == 0) status.setText("成功导入 " + success + " 个文件。");
-        else status.setText("成功导入 " + success + " 个，失败 " + failed + " 个；其余文件已保留。请检查失败文件格式或重新选择。");
+        if (selectedUris.isEmpty()) {
+            status.setText("没有读取到所选文件，请重新选择。");
+            return;
+        }
+
+        status.setText("正在导入 " + selectedUris.size() + " 个文件，请稍候…");
+        mediaExecutor.execute(() -> {
+            int success = 0, failed = 0;
+            for (Uri uri : selectedUris) {
+                try {
+                    if (copyUri(uri, imagePicker)) success++;
+                    else failed++;
+                } catch (Exception e) {
+                    failed++;
+                }
+            }
+            final int imported = success;
+            final int rejected = failed;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                refresh();
+                if (rejected == 0) status.setText("成功导入 " + imported + " 个文件。");
+                else status.setText("成功导入 " + imported + " 个，失败 " + rejected + " 个；其余文件已保留。请检查失败文件格式或重新选择。");
+            });
+        });
     }
 
     // Normalizes both single-select and multi-select results from Android document providers.
@@ -232,7 +253,7 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         searchHandler.removeCallbacks(pendingSearch);
         refreshGeneration++;
-        thumbnailExecutor.shutdownNow();
+        mediaExecutor.shutdownNow();
         releaseThumbnails();
         super.onDestroy();
     }
@@ -317,7 +338,7 @@ public class MainActivity extends Activity {
             ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP); thumb.setBackgroundColor(0xff303846);
             // Decode thumbnails away from the UI thread so large photos, GIFs,
             // and video frames do not freeze scrolling or block the first screen.
-            thumbnailExecutor.execute(() -> {
+            mediaExecutor.execute(() -> {
                 if (generation != refreshGeneration) return;
                 Bitmap preview = makeThumbnail(f);
                 if (preview == null) return;
