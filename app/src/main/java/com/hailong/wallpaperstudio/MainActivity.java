@@ -448,6 +448,7 @@ public class MainActivity extends Activity {
             try {
                 bitmap = isGif(file) ? decodeGifFirstFrame(file) : decodeStaticImage(file);
                 if (bitmap == null) throw new IOException("图片解码失败，请尝试其他图片格式");
+                if (Thread.currentThread().isInterrupted()) throw new IOException("设置已取消");
                 WallpaperManager.getInstance(this).setBitmap(bitmap, null, true, flag);
                 result = "静态壁纸设置成功。";
             } catch (Exception e) {
@@ -526,12 +527,6 @@ public class MainActivity extends Activity {
 
     private Bitmap decodeGifFirstFrame(File file) throws IOException {
         return decodeGifBitmap(file, 4096);
-    }
-
-    private void applyBitmap(Bitmap b,int flag) {
-        try { WallpaperManager.getInstance(this).setBitmap(b,null,true,flag); status.setText("静态壁纸设置成功。"); }
-        catch(Exception e){status.setText("设置失败："+e.getMessage());}
-        finally { if (b != null && !b.isRecycled()) b.recycle(); }
     }
 
     private void setLive() {
