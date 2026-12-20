@@ -431,17 +431,35 @@ public class MainActivity extends Activity {
     private void setStatic() {
         if(selected==null){status.setText("请先导入并选择壁纸。");return;}
         if(isVideo(selected)){status.setText("当前选择的是视频，请选择 JPG、PNG、WebP 或 GIF 图片设置静态壁纸。");return;}
-        try {
-            Bitmap bitmap = isGif(selected) ? decodeGifFirstFrame(selected) : decodeStaticImage(selected);
-            if (bitmap == null) throw new Exception("图片解码失败，请尝试其他图片格式或较小的图片");
-            final Bitmap chosen=bitmap;
-            AlertDialog dialog = new AlertDialog.Builder(this).setTitle("设置静态壁纸").setMessage("选择应用位置")
-                .setNegativeButton("取消",(d,w)->{if(!chosen.isRecycled())chosen.recycle();})
-                .setPositiveButton("桌面",(d,w)->applyBitmap(chosen,WallpaperManager.FLAG_SYSTEM))
-                .setNeutralButton("锁屏",(d,w)->applyBitmap(chosen,WallpaperManager.FLAG_LOCK)).create();
-            dialog.setOnCancelListener(d->{if(!chosen.isRecycled())chosen.recycle();});
-            dialog.show();
-        } catch(Exception e){status.setText("设置失败："+e.getMessage());}
+        final File target = selected;
+        new AlertDialog.Builder(this).setTitle("设置静态壁纸").setMessage("选择应用位置")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("桌面",(d,w)->applyStaticWallpaper(target,WallpaperManager.FLAG_SYSTEM))
+            .setNeutralButton("锁屏",(d,w)->applyStaticWallpaper(target,WallpaperManager.FLAG_LOCK))
+            .show();
+    }
+
+    // Decode and apply large images away from the UI thread.
+    private void applyStaticWallpaper(File file, int flag) {
+        status.setText("正在处理图片并设置壁纸，请稍候…");
+        mediaExecutor.execute(() -> {
+            Bitmap bitmap = null;
+            String result;
+            try {
+                bitmap = isGif(file) ? decodeGifFirstFrame(file) : decodeStaticImage(file);
+                if (bitmap == null) throw new IOException("图片解码失败，请尝试其他图片格式");
+                WallpaperManager.getInstance(this).setBitmap(bitmap, null, true, flag);
+                result = "静态壁纸设置成功。";
+            } catch (Exception e) {
+                result = "设置失败：" + e.getMessage();
+            } finally {
+                if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            }
+            final String message = result;
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) status.setText(message);
+            });
+        });
     }
 
     // Decode large still images with progressively stronger sampling if memory is tight.
