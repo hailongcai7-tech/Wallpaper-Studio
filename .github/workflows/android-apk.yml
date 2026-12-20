@@ -24,8 +24,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # GitHub-hosted runners install the Android SDK, but sdkmanager is not
-      # added to PATH. Resolve it from the SDK root explicitly.
       - name: Install Android platform
         shell: bash
         run: |
@@ -33,12 +31,15 @@ jobs:
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then
             echo "Android SDK manager not found at: $SDKMANAGER"
-            echo "ANDROID_HOME=$ANDROID_HOME"
-            echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-            find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null || true
+            find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -name sdkmanager -type f 2>/dev/null || true
             exit 1
           fi
+          # yes may exit with SIGPIPE after sdkmanager has accepted all licenses.
+          # Disable pipefail only for this pipeline; the install step below
+          # still fails normally if the SDK packages cannot be installed.
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses
+          set -o pipefail
           "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
