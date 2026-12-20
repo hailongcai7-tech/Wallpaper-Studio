@@ -198,7 +198,8 @@ public class MainActivity extends Activity {
     }
 
     private void releaseThumbnails() {
-        releaseThumbnails();
+        for (Bitmap old : thumbnails) if (old != null && !old.isRecycled()) old.recycle();
+        thumbnails.clear();
     }
 
     private Bitmap makeThumbnail(File file) {
@@ -253,8 +254,7 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         list.removeAllViews();
-        for (Bitmap old : thumbnails) if (old != null && !old.isRecycled()) old.recycle();
-        thumbnails.clear();
+        releaseThumbnails();
         File[] files=folder.listFiles((dir,name)->!name.endsWith(".part"));
         if(files==null || files.length==0) {
             TextView empty=text("壁纸库还是空的\n点击上方按钮添加图片或视频。",15,0xffdce2eb);
