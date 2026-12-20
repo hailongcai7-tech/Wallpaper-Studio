@@ -99,6 +99,50 @@ public class MainActivity extends Activity {
         }
     }
 
+    private Bitmap makeThumbnail(File file) {
+        String n=file.getName().toLowerCase(Locale.ROOT);
+        try {
+            if(n.endsWith(".mp4") || n.endsWith(".webm")) {
+                android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+                try {
+                    retriever.setDataSource(file.getAbsolutePath());
+                    return retriever.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                } finally { retriever.release(); }
+            }
+            if(n.endsWith(".gif")) {
+                try(InputStream in=new FileInputStream(file)) {
+                    Movie movie=Movie.decodeStream(in);
+                    if(movie==null) return null;
+                    Bitmap b=Bitmap.createBitmap(Math.max(1,movie.width()),Math.max(1,movie.height()),Bitmap.Config.ARGB_8888);
+                    movie.setTime(0);
+                    movie.draw(new android.graphics.Canvas(b),0,0);
+                    return b;
+                }
+            }
+            BitmapFactory.Options bounds=new BitmapFactory.Options();
+            bounds.inJustDecodeBounds=true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(),bounds);
+            int sample=1;
+            while(bounds.outWidth/sample>240 || bounds.outHeight/sample>240) sample*=2;
+            BitmapFactory.Options options=new BitmapFactory.Options();
+            options.inSampleSize=sample;
+            return BitmapFactory.decodeFile(file.getAbsolutePath(),options);
+        } catch(Exception ignored) { return null; }
+    }
+
+    private String mediaType(File file) {
+        String n=file.getName().toLowerCase(Locale.ROOT);
+        if(n.endsWith(".gif")) return "GIF 动图";
+        if(n.endsWith(".mp4") || n.endsWith(".webm")) return "视频动态壁纸";
+        return "静态图片";
+    }
+
+    private String formatSize(long bytes) {
+        if(bytes < 1024) return bytes+" B";
+        if(bytes < 1024*1024) return String.format(Locale.ROOT,"%.0f KB",bytes/1024.0);
+        return String.format(Locale.ROOT,"%.1f MB",bytes/(1024.0*1024.0));
+    }
+
     private void refresh() {
         list.removeAllViews();
         File[] files=folder.listFiles();
@@ -112,8 +156,24 @@ public class MainActivity extends Activity {
             LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(10),dp(8),dp(8),dp(8)); row.setBackgroundColor(f.equals(selected)?0xff293342:0xff1b202b);
             LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2); rp.bottomMargin=dp(7); list.addView(row,rp);
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumb.setBackgroundColor(0xff303846);
+            Bitmap preview = makeThumbnail(f);
+            if (preview != null) thumb.setImageBitmap(preview);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(58), dp(58));
+            tp.rightMargin = dp(11);
+            row.addView(thumb, tp);
+
+            LinearLayout details = new LinearLayout(this);
+            details.setOrientation(LinearLayout.VERTICAL);
+            details.setGravity(Gravity.CENTER_VERTICAL);
             TextView name=text(f.getName(),13,0xfff2f4f8); name.setMaxLines(2);
-            row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+            details.addView(name);
+            TextView meta=text(mediaType(f)+" · "+formatSize(f.length()),11,0xff9ba6b6);
+            LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,-2); mp.topMargin=dp(4);
+            details.addView(meta,mp);
+            row.addView(details,new LinearLayout.LayoutParams(0,-2,1));
             Button pick=button(f.equals(selected)?"已选择":"选择");
             row.addView(pick); pick.setOnClickListener(v->{selected=f;refresh();});
             Button del=button("删除"); row.addView(del);
