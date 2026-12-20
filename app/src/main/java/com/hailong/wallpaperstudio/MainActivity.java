@@ -188,8 +188,43 @@ public class MainActivity extends Activity {
             os.flush();
         } catch(Exception e) { temp.delete(); throw e; }
         if (temp.length() <= 0) { temp.delete(); throw new IOException("所选文件为空，无法导入"); }
+        try {
+            validateImportedMedia(temp, imagePicker);
+        } catch (Exception invalidMedia) {
+            temp.delete();
+            if (invalidMedia instanceof IOException) throw (IOException) invalidMedia;
+            throw new IOException("文件内容无法识别，请确认它是有效的图片或视频");
+        }
         if (!temp.renameTo(out)) { temp.delete(); throw new IOException("保存文件失败"); }
         return true;
+    }
+
+    // Check the actual media contents, not just the filename extension, before
+    // adding a file to the library. This prevents corrupt or mismatched files
+    // from appearing as successfully imported wallpapers.
+    private void validateImportedMedia(File file, boolean imagePicker) throws IOException {
+        if (imagePicker) {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0)
+                throw new IOException("图片文件损坏或格式不受支持");
+            return;
+        }
+
+        android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(file.getAbsolutePath());
+            String duration = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+            if (duration == null || Long.parseLong(duration) <= 0)
+                throw new IOException("视频文件损坏或无法读取");
+        } catch (NumberFormatException e) {
+            throw new IOException("无法读取视频时长");
+        } catch (RuntimeException e) {
+            throw new IOException("视频文件损坏或格式不受支持");
+        } finally {
+            try { retriever.release(); } catch (RuntimeException ignored) {}
+        }
     }
 
     @Override protected void onDestroy() {
