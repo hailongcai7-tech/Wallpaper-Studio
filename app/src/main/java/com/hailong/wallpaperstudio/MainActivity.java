@@ -25,11 +25,15 @@ public class MainActivity extends Activity {
     private TextView status;
     private File folder;
     private File selected;
+    private EditText searchBox;
+    private boolean favoritesOnly = false;
+    private Set<String> favorites = new HashSet<>();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         folder = new File(getFilesDir(), "wallpapers");
         if (!folder.exists()) folder.mkdirs();
+        favorites = new HashSet<>(getSharedPreferences("wallpaper_library", MODE_PRIVATE).getStringSet("favorites", new HashSet<>()));
         buildUi();
         refresh();
     }
@@ -62,6 +66,28 @@ public class MainActivity extends Activity {
 
         status = text("图片和视频分开导入。添加多张壁纸时，已有内容不会被覆盖。", 12, 0xffaab3c1);
         LinearLayout.LayoutParams st = new LinearLayout.LayoutParams(-1,-2); st.topMargin=dp(15); st.bottomMargin=dp(8); root.addView(status,st);
+
+        searchBox = new EditText(this);
+        searchBox.setSingleLine(true);
+        searchBox.setTextColor(0xfff2f4f8);
+        searchBox.setHintTextColor(0xff8792a2);
+        searchBox.setHint("搜索壁纸名称…");
+        searchBox.setPadding(dp(12), dp(8), dp(12), dp(8));
+        searchBox.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff78869a));
+        root.addView(searchBox, new LinearLayout.LayoutParams(-1, -2));
+        Button favoritesFilter = button("☆ 只看收藏");
+        root.addView(favoritesFilter);
+        favoritesFilter.setOnClickListener(v -> {
+            favoritesOnly = !favoritesOnly;
+            favoritesFilter.setText(favoritesOnly ? "★ 正在查看收藏" : "☆ 只看收藏");
+            refresh();
+        });
+        searchBox.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            public void onTextChanged(CharSequence s,int start,int before,int count) { refresh(); }
+            public void afterTextChanged(android.text.Editable e) {}
+        });
+
         list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); root.addView(list);
 
         TextView note = text("静态图片可设置为桌面或锁屏；GIF 和视频可设置为动态壁纸。", 12, 0xff8792a2);
@@ -217,7 +243,15 @@ public class MainActivity extends Activity {
         Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
         if (selected != null && !selected.exists()) selected = null;
         if (selected == null) selected = files[0];
+        String query = searchBox == null ? "" : searchBox.getText().toString().trim().toLowerCase(Locale.ROOT);
+        int total = files.length;
+        int shown = 0;
         for(File f:files) {
+            boolean favorite = favorites.contains(f.getAbsolutePath());
+            String searchable = (f.getName() + " " + mediaType(f)).toLowerCase(Locale.ROOT);
+            if (favoritesOnly && !favorite) continue;
+            if (!query.isEmpty() && !searchable.contains(query)) continue;
+            shown++;
             LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(10),dp(8),dp(8),dp(8)); row.setBackgroundColor(f.equals(selected)?0xff293342:0xff1b202b);
             LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2); rp.bottomMargin=dp(7); list.addView(row,rp);
@@ -229,11 +263,27 @@ public class MainActivity extends Activity {
             TextView meta=text(mediaType(f)+" · "+formatSize(f.length()),11,0xff9ba6b6);
             LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,-2); mp.topMargin=dp(4); details.addView(meta,mp);
             row.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+            Button favoriteButton=button(favorite ? "★" : "☆"); row.addView(favoriteButton);
+            favoriteButton.setOnClickListener(v -> {
+                if (favorites.contains(f.getAbsolutePath())) favorites.remove(f.getAbsolutePath());
+                else favorites.add(f.getAbsolutePath());
+                getSharedPreferences("wallpaper_library", MODE_PRIVATE).edit().putStringSet("favorites", new HashSet<>(favorites)).apply();
+                refresh();
+            });
             Button pick=button(f.equals(selected)?"已选择":"选择"); row.addView(pick);
             pick.setOnClickListener(v->{selected=f;refresh();});
             Button del=button("删除"); row.addView(del);
             del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{if(f.delete()){if(f.equals(selected))selected=null;refresh();}else status.setText("删除失败，请稍后重试。");}).show());
         }
+        if (shown == 0) {
+            TextView empty = text(favoritesOnly ? "还没有收藏的壁纸。" : "没有找到匹配的壁纸。", 14, 0xffc5ceda);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dp(24), 0, dp(24));
+            list.addView(empty);
+        }
+        TextView count = text("显示 " + shown + " / " + total + " 张壁纸", 11, 0xff8792a2);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+        cp.topMargin = dp(6); cp.bottomMargin = dp(8); list.addView(count, cp);
         addActions();
     }
 
