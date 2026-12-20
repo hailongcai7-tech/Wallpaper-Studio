@@ -3,7 +3,6 @@ package com.hailong.wallpaperstudio;
 import android.app.Activity;
 import android.app.WallpaperManager;
 import android.app.AlertDialog;
-import android.app.ProgressDialog;
 import android.content.Intent;
 import android.content.ComponentName;
 import android.graphics.Bitmap;
@@ -12,7 +11,6 @@ import android.graphics.Movie;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.*;
 import java.io.*;
 import java.util.*;
@@ -89,15 +87,82 @@ public class MainActivity extends Activity {
         String ext = "img";
         if (mime != null) {
             if (mime.equals("image/gif")) ext="gif";
-            else if (mime.startsWith("video/")) ext="mp4";
+            else if (mime.startsWith("video/")) ext=mime.equals("video/webm")?"webm":"mp4";
             else if (mime.contains("png")) ext="png";
             else if (mime.contains("webp")) ext="webp";
             else if (mime.contains("jpeg")) ext="jpg";
         }
         File out = new File(folder, "wallpaper_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0,5) + "." + ext);
         try (InputStream in=getContentResolver().openInputStream(uri); OutputStream os=new FileOutputStream(out)) {
+            if (in == null) throw new IOException("无法读取所选文件");
             byte[] buf=new byte[8192]; int n; while((n=in.read(buf))>0) os.write(buf,0,n);
         }
+    }
+
+    private Bitmap makeThumbnail(File file) {
+        String n=file.getName().toLowerCase(Locale.ROOT);
+        try {
+            if(n.endsWith(".mp4") || n.endsWith(".webm")) {
+                android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+                try {
+                    retriever.setDataSource(file.getAbsolutePath());
+                    Bitmap frame;
+                    if (android.os.Build.VERSION.SDK_INT >= 27) {
+                        frame = retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 240);
+                    } else {
+                        frame = retriever.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                        frame = scaleThumbnail(frame);
+                    }
+                    return frame;
+                } finally { retriever.release(); }
+            }
+            if(n.endsWith(".gif")) {
+                try(InputStream in=new FileInputStream(file)) {
+                    Movie movie=Movie.decodeStream(in);
+                    if(movie==null) return null;
+                    int w=Math.max(1,Math.min(240,movie.width()));
+                    float scale=w/(float)Math.max(1,movie.width());
+                    int h=Math.max(1,Math.round(movie.height()*scale));
+                    Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+                    movie.setTime(0);
+                    android.graphics.Canvas canvas=new android.graphics.Canvas(b);
+                    canvas.scale(scale,scale);
+                    movie.draw(canvas,0,0);
+                    return b;
+                }
+            }
+            BitmapFactory.Options bounds=new BitmapFactory.Options();
+            bounds.inJustDecodeBounds=true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(),bounds);
+            int sample=1;
+            while(bounds.outWidth/sample>240 || bounds.outHeight/sample>240) sample*=2;
+            BitmapFactory.Options options=new BitmapFactory.Options();
+            options.inSampleSize=sample;
+            return BitmapFactory.decodeFile(file.getAbsolutePath(),options);
+        } catch(Exception ignored) { return null; }
+    }
+
+    private Bitmap scaleThumbnail(Bitmap source) {
+        if(source==null) return null;
+        int max=Math.max(source.getWidth(),source.getHeight());
+        if(max<=240) return source;
+        float scale=240f/max;
+        Bitmap scaled=Bitmap.createScaledBitmap(source,Math.max(1,Math.round(source.getWidth()*scale)),Math.max(1,Math.round(source.getHeight()*scale)),true);
+        if(scaled!=source) source.recycle();
+        return scaled;
+    }
+
+    private String mediaType(File file) {
+        String n=file.getName().toLowerCase(Locale.ROOT);
+        if(n.endsWith(".gif")) return "GIF 动图";
+        if(n.endsWith(".mp4") || n.endsWith(".webm")) return "视频动态壁纸";
+        return "静态图片";
+    }
+
+    private String formatSize(long bytes) {
+        if(bytes < 1024) return bytes+" B";
+        if(bytes < 1024*1024) return String.format(Locale.ROOT,"%.0f KB",bytes/1024.0);
+        return String.format(Locale.ROOT,"%.1f MB",bytes/(1024.0*1024.0));
     }
 
     private void refresh() {
@@ -108,16 +173,33 @@ public class MainActivity extends Activity {
             empty.setGravity(Gravity.CENTER); empty.setPadding(0,dp(38),0,dp(38)); list.addView(empty); selected=null; return;
         }
         Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
+        if (selected != null && !selected.exists()) selected = null;
         for(File f:files) {
             LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(10),dp(8),dp(8),dp(8)); row.setBackgroundColor(f.equals(selected)?0xff293342:0xff1b202b);
             LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2); rp.bottomMargin=dp(7); list.addView(row,rp);
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumb.setBackgroundColor(0xff303846);
+            Bitmap preview = makeThumbnail(f);
+            if (preview != null) thumb.setImageBitmap(preview);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(58), dp(58));
+            tp.rightMargin = dp(11);
+            row.addView(thumb, tp);
+
+            LinearLayout details = new LinearLayout(this);
+            details.setOrientation(LinearLayout.VERTICAL);
+            details.setGravity(Gravity.CENTER_VERTICAL);
             TextView name=text(f.getName(),13,0xfff2f4f8); name.setMaxLines(2);
-            row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+            details.addView(name);
+            TextView meta=text(mediaType(f)+" · "+formatSize(f.length()),11,0xff9ba6b6);
+            LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,-2); mp.topMargin=dp(4);
+            details.addView(meta,mp);
+            row.addView(details,new LinearLayout.LayoutParams(0,-2,1));
             Button pick=button(f.equals(selected)?"已选择":"选择");
             row.addView(pick); pick.setOnClickListener(v->{selected=f;refresh();});
             Button del=button("删除"); row.addView(del);
-            del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{f.delete();if(f.equals(selected))selected=null;refresh();}).show());
+            del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{if(f.delete()){if(f.equals(selected))selected=null;refresh();}else status.setText("删除失败，请稍后重试。");}).show());
         }
         if(selected==null) selected=files[0];
         addActions();
@@ -152,6 +234,7 @@ public class MainActivity extends Activity {
     private void applyBitmap(Bitmap b,int flag) {
         try { WallpaperManager.getInstance(this).setBitmap(b,null,true,flag); status.setText("已提交系统壁纸设置。"); }
         catch(Exception e){status.setText("设置失败："+e.getMessage());}
+        finally { if (b != null && !b.isRecycled()) b.recycle(); }
     }
 
     private void setLive() {
