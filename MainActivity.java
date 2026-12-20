@@ -1,0 +1,164 @@
+package com.hailong.wallpaperstudio;
+
+import android.app.Activity;
+import android.app.WallpaperManager;
+import android.app.AlertDialog;
+import android.app.ProgressDialog;
+import android.content.Intent;
+import android.content.ComponentName;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Movie;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.*;
+import java.io.*;
+import java.util.*;
+
+public class MainActivity extends Activity {
+    private static final int PICK_MEDIA = 41;
+    private LinearLayout list;
+    private TextView status;
+    private File folder;
+    private File selected;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        folder = new File(getFilesDir(), "wallpapers");
+        if (!folder.exists()) folder.mkdirs();
+        buildUi();
+        refresh();
+    }
+
+    private int dp(float v) { return (int)(v * getResources().getDisplayMetrics().density + .5f); }
+    private TextView text(String s, int size, int color) {
+        TextView t = new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color); return t;
+    }
+    private Button button(String s) {
+        Button b = new Button(this); b.setText(s); b.setAllCaps(false); return b;
+    }
+    private void buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(22), dp(18), dp(24)); root.setBackgroundColor(0xff10131a);
+        scroll.addView(root);
+        TextView title = text("壁纸工坊", 27, 0xfff4f6fa); title.setTypeface(null, 1);
+        root.addView(title);
+        TextView sub = text("静态与动态壁纸 · 私人本地壁纸库", 13, 0xff9ba6b6);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2); sp.bottomMargin=dp(20); root.addView(sub,sp);
+
+        Button add = button("＋ 导入图片 / GIF / 视频");
+        add.setTextColor(0xff151a20); add.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffc9f477));
+        root.addView(add); add.setOnClickListener(v -> chooseMedia());
+
+        status = text("选择一张壁纸，然后设置为桌面或动态壁纸。", 12, 0xffaab3c1);
+        LinearLayout.LayoutParams st = new LinearLayout.LayoutParams(-1,-2); st.topMargin=dp(15); st.bottomMargin=dp(8); root.addView(status,st);
+
+        list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); root.addView(list);
+
+        TextView note = text("提示：静态壁纸可设置到桌面/锁屏；GIF 和视频可作为动态壁纸播放。动态壁纸由 Android 系统预览并确认。", 12, 0xff8792a2);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1,-2); np.topMargin=dp(20); root.addView(note,np);
+        setContentView(scroll);
+    }
+
+    private void chooseMedia() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*","video/mp4","video/webm"});
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(i, PICK_MEDIA);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode,resultCode,data);
+        if (requestCode != PICK_MEDIA || resultCode != RESULT_OK || data == null) return;
+        try {
+            if (data.getClipData() != null) {
+                for (int n=0;n<data.getClipData().getItemCount();n++) copyUri(data.getClipData().getItemAt(n).getUri());
+            } else if (data.getData()!=null) copyUri(data.getData());
+            refresh();
+            status.setText("导入完成。壁纸保存在本机应用空间。");
+        } catch(Exception e) { status.setText("导入失败：" + e.getMessage()); }
+    }
+
+    private void copyUri(Uri uri) throws Exception {
+        String mime = getContentResolver().getType(uri);
+        String ext = "img";
+        if (mime != null) {
+            if (mime.equals("image/gif")) ext="gif";
+            else if (mime.startsWith("video/")) ext="mp4";
+            else if (mime.contains("png")) ext="png";
+            else if (mime.contains("webp")) ext="webp";
+            else if (mime.contains("jpeg")) ext="jpg";
+        }
+        File out = new File(folder, "wallpaper_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0,5) + "." + ext);
+        try (InputStream in=getContentResolver().openInputStream(uri); OutputStream os=new FileOutputStream(out)) {
+            byte[] buf=new byte[8192]; int n; while((n=in.read(buf))>0) os.write(buf,0,n);
+        }
+    }
+
+    private void refresh() {
+        list.removeAllViews();
+        File[] files=folder.listFiles();
+        if(files==null || files.length==0) {
+            TextView empty=text("壁纸库还是空的\n点击上方按钮添加自己的图片或视频。",15,0xffdce2eb);
+            empty.setGravity(Gravity.CENTER); empty.setPadding(0,dp(38),0,dp(38)); list.addView(empty); selected=null; return;
+        }
+        Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
+        for(File f:files) {
+            LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10),dp(8),dp(8),dp(8)); row.setBackgroundColor(f.equals(selected)?0xff293342:0xff1b202b);
+            LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2); rp.bottomMargin=dp(7); list.addView(row,rp);
+            TextView name=text(f.getName(),13,0xfff2f4f8); name.setMaxLines(2);
+            row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+            Button pick=button(f.equals(selected)?"已选择":"选择");
+            row.addView(pick); pick.setOnClickListener(v->{selected=f;refresh();});
+            Button del=button("删除"); row.addView(del);
+            del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{f.delete();if(f.equals(selected))selected=null;refresh();}).show());
+        }
+        if(selected==null) selected=files[0];
+        addActions();
+    }
+
+    private void addActions() {
+        LinearLayout actions=new LinearLayout(this); actions.setOrientation(LinearLayout.VERTICAL);
+        Button stat=button("设置为静态壁纸（桌面 / 锁屏）");
+        Button live=button("设置为动态壁纸");
+        actions.addView(stat); actions.addView(live); list.addView(actions);
+        stat.setOnClickListener(v->setStatic());
+        live.setOnClickListener(v->setLive());
+    }
+
+    private void setStatic() {
+        if(selected==null){status.setText("请先导入并选择壁纸。");return;}
+        try {
+            Bitmap bitmap;
+            String n=selected.getName().toLowerCase(Locale.ROOT);
+            if(n.endsWith(".gif")) {
+                try(InputStream in=new FileInputStream(selected)){ Movie m=Movie.decodeStream(in); if(m==null) throw new Exception("无法读取 GIF"); bitmap=Bitmap.createBitmap(Math.max(1,m.width()),Math.max(1,m.height()),Bitmap.Config.ARGB_8888); android.graphics.Canvas c=new android.graphics.Canvas(bitmap); m.setTime(0); m.draw(c,0,0); }
+            } else {
+                bitmap=BitmapFactory.decodeFile(selected.getAbsolutePath());
+                if(bitmap==null) throw new Exception("此文件不是可用的静态图片");
+            }
+            new AlertDialog.Builder(this).setTitle("设置静态壁纸").setMessage("选择应用位置")
+                .setNegativeButton("取消",null)
+                .setPositiveButton("桌面",(d,w)->applyBitmap(bitmap,WallpaperManager.FLAG_SYSTEM))
+                .setNeutralButton("锁屏",(d,w)->applyBitmap(bitmap,WallpaperManager.FLAG_LOCK)).show();
+        } catch(Exception e){status.setText("设置失败："+e.getMessage());}
+    }
+    private void applyBitmap(Bitmap b,int flag) {
+        try { WallpaperManager.getInstance(this).setBitmap(b,null,true,flag); status.setText("已提交系统壁纸设置。"); }
+        catch(Exception e){status.setText("设置失败："+e.getMessage());}
+    }
+
+    private void setLive() {
+        if(selected==null){status.setText("请先选择一张壁纸。");return;}
+        getSharedPreferences("wallpaper",MODE_PRIVATE).edit().putString("path",selected.getAbsolutePath()).apply();
+        Intent i=new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
+        i.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,new ComponentName(this,StudioWallpaperService.class));
+        try { startActivity(i); } catch(Exception e) { status.setText("无法打开系统动态壁纸预览："+e.getMessage()); }
+    }
+}
