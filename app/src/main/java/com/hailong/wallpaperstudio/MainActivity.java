@@ -250,15 +250,7 @@ public class MainActivity extends Activity {
                     return scaleThumbnail(r.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC));
                 } finally { r.release(); }
             }
-            if(n.endsWith(".gif")) {
-                try(InputStream in=new FileInputStream(file)) {
-                    Movie m=Movie.decodeStream(in);
-                    if(m==null || m.width()<=0 || m.height()<=0) return null;
-                    float scale=Math.min(1f,240f/Math.max(m.width(),m.height()));
-                    Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(m.width()*scale)),Math.max(1,Math.round(m.height()*scale)),Bitmap.Config.ARGB_8888);
-                    m.setTime(0); android.graphics.Canvas c=new android.graphics.Canvas(b); c.scale(scale,scale); m.draw(c,0,0); return b;
-                }
-            }
+            if(n.endsWith(".gif")) return decodeGifBitmap(file, 240);
             BitmapFactory.Options bounds=new BitmapFactory.Options(); bounds.inJustDecodeBounds=true;
             BitmapFactory.decodeFile(file.getAbsolutePath(),bounds);
             if(bounds.outWidth<=0 || bounds.outHeight<=0) return null;
@@ -425,24 +417,45 @@ public class MainActivity extends Activity {
         throw new IOException("图片过大或手机内存不足，无法解码");
     }
 
-    // Movie decodes the GIF stream, but the output bitmap is bounded to 4096px per side.
-    private Bitmap decodeGifFirstFrame(File file) throws IOException {
-        try (InputStream in = new FileInputStream(file)) {
-            Movie movie = Movie.decodeStream(in);
-            if (movie == null || movie.width() <= 0 || movie.height() <= 0)
-                throw new IOException("无法读取 GIF");
-            float scale = Math.min(1f, 4096f / Math.max(movie.width(), movie.height()));
-            int width = Math.max(1, Math.round(movie.width() * scale));
-            int height = Math.max(1, Math.round(movie.height() * scale));
-            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-            android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
-            canvas.scale(scale, scale);
-            movie.setTime(0);
-            movie.draw(canvas, 0, 0);
-            return bitmap;
+    // Decode only the first GIF frame. ImageDecoder can sample before allocation
+    // on Android 9+, avoiding a full-resolution intermediate bitmap.
+    private Bitmap decodeGifBitmap(File file, int maxDimension) throws IOException {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                android.graphics.ImageDecoder.Source source = android.graphics.ImageDecoder.createSource(file);
+                return android.graphics.ImageDecoder.decodeBitmap(source, (decoder, info, sourceInfo) -> {
+                    android.util.Size size = info.getSize();
+                    int sample = 1;
+                    while (size.getWidth() / sample > maxDimension
+                            || size.getHeight() / sample > maxDimension) sample *= 2;
+                    decoder.setTargetSampleSize(sample);
+                    decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+                });
+            }
+
+            // Android 8.x fallback. Movie has no sampled decode API, so only the
+            // final bitmap is scaled here; newer Android versions use ImageDecoder.
+            try (InputStream in = new FileInputStream(file)) {
+                Movie movie = Movie.decodeStream(in);
+                if (movie == null || movie.width() <= 0 || movie.height() <= 0)
+                    throw new IOException("无法读取 GIF");
+                float scale = Math.min(1f, (float) maxDimension / Math.max(movie.width(), movie.height()));
+                int width = Math.max(1, Math.round(movie.width() * scale));
+                int height = Math.max(1, Math.round(movie.height() * scale));
+                Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+                canvas.scale(scale, scale);
+                movie.setTime(0);
+                movie.draw(canvas, 0, 0);
+                return bitmap;
+            }
         } catch (OutOfMemoryError memoryError) {
             throw new IOException("GIF 图片过大或手机内存不足，无法解码");
         }
+    }
+
+    private Bitmap decodeGifFirstFrame(File file) throws IOException {
+        return decodeGifBitmap(file, 4096);
     }
 
     private void applyBitmap(Bitmap b,int flag) {
