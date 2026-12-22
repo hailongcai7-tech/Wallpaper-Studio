@@ -23,7 +23,18 @@ public class StudioWallpaperService extends WallpaperService {
         };
 
         @Override public void onSurfaceChanged(SurfaceHolder holder,int format,int width,int height) {
-            super.onSurfaceChanged(holder,format,width,height); loadContent(); drawFrame();
+            super.onSurfaceChanged(holder,format,width,height);
+            // A recreated/resized surface may invalidate the surface previously
+            // attached to MediaPlayer. Reattach it before continuing playback.
+            if (player != null) {
+                try {
+                    player.setSurface(holder.getSurface());
+                } catch (IllegalStateException | IllegalArgumentException e) {
+                    releasePlayer();
+                }
+            }
+            loadContent();
+            drawFrame();
         }
         @Override public void onVisibilityChanged(boolean v) {
             visible=v;
