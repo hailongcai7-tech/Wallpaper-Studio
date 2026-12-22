@@ -296,22 +296,71 @@ public class MainActivity extends Activity {
         live.setOnClickListener(v->setLive());
     }
 
+    private int staticDecodeTarget() {
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        return Math.max(1024, Math.max(metrics.widthPixels, metrics.heightPixels) * 2);
+    }
+
+    private Bitmap decodeStaticImage(File file) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+        int target = staticDecodeTarget();
+        int sample = 1;
+        while (Math.max(bounds.outWidth / sample, bounds.outHeight / sample) > target
+                && sample < (1 << 29)) {
+            sample *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+    }
+
+    private Bitmap decodeGifFirstFrame(File file) throws IOException {
+        Movie movie;
+        try (InputStream in = new FileInputStream(file)) {
+            movie = Movie.decodeStream(in);
+        }
+        if (movie == null || movie.width() <= 0 || movie.height() <= 0) return null;
+
+        int target = staticDecodeTarget();
+        float scale = Math.min(1f, target / (float) Math.max(movie.width(), movie.height()));
+        int width = Math.max(1, Math.round(movie.width() * scale));
+        int height = Math.max(1, Math.round(movie.height() * scale));
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+        canvas.scale(scale, scale);
+        movie.setTime(0);
+        movie.draw(canvas, 0, 0);
+        return bitmap;
+    }
+
     private void setStatic() {
         if(selected==null){status.setText("请先导入并选择壁纸。");return;}
+        Bitmap bitmap = null;
         try {
-            Bitmap bitmap;
             String n=selected.getName().toLowerCase(Locale.ROOT);
             if(n.endsWith(".gif")) {
-                try(InputStream in=new FileInputStream(selected)){ Movie m=Movie.decodeStream(in); if(m==null) throw new Exception("无法读取 GIF"); bitmap=Bitmap.createBitmap(Math.max(1,m.width()),Math.max(1,m.height()),Bitmap.Config.ARGB_8888); android.graphics.Canvas c=new android.graphics.Canvas(bitmap); m.setTime(0); m.draw(c,0,0); }
+                bitmap = decodeGifFirstFrame(selected);
             } else {
-                bitmap=BitmapFactory.decodeFile(selected.getAbsolutePath());
-                if(bitmap==null) throw new Exception("此文件不是可用的静态图片");
+                bitmap = decodeStaticImage(selected);
             }
-            new AlertDialog.Builder(this).setTitle("设置静态壁纸").setMessage("选择应用位置")
-                .setNegativeButton("取消",null)
-                .setPositiveButton("桌面",(d,w)->applyBitmap(bitmap,WallpaperManager.FLAG_SYSTEM))
-                .setNeutralButton("锁屏",(d,w)->applyBitmap(bitmap,WallpaperManager.FLAG_LOCK)).show();
-        } catch(Exception e){status.setText("设置失败："+e.getMessage());}
+            if(bitmap==null) throw new Exception("此文件无法解码为静态图片");
+            final Bitmap decoded = bitmap;
+            AlertDialog dialog = new AlertDialog.Builder(this).setTitle("设置静态壁纸").setMessage("选择应用位置")
+                .setNegativeButton("取消",(d,w)->{ if(!decoded.isRecycled()) decoded.recycle(); })
+                .setPositiveButton("桌面",(d,w)->applyBitmap(decoded,WallpaperManager.FLAG_SYSTEM))
+                .setNeutralButton("锁屏",(d,w)->applyBitmap(decoded,WallpaperManager.FLAG_LOCK))
+                .create();
+            dialog.setOnCancelListener(d->{ if(!decoded.isRecycled()) decoded.recycle(); });
+            dialog.show();
+        } catch(Exception e) {
+            if(bitmap!=null && !bitmap.isRecycled()) bitmap.recycle();
+            status.setText("设置失败："+e.getMessage());
+        }
     }
     private void applyBitmap(Bitmap b,int flag) {
         try { WallpaperManager.getInstance(this).setBitmap(b,null,true,flag); status.setText("已提交系统壁纸设置。"); }
