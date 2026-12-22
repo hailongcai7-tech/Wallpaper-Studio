@@ -20,10 +20,14 @@ public class StudioWallpaperService extends WallpaperService {
         private boolean surfaceReady;
         private long movieStart;
         private boolean visible;
+        // 24 fps is sufficient for the subtle still-image motion and GIF
+        // playback while avoiding an unnecessary 30+ wakeups per second.
+        private static final long FRAME_INTERVAL_MS = 42;
         private final Runnable drawTask = new Runnable() {
             @Override public void run() {
                 drawFrame();
-                if (visible && (movie != null || bitmap != null)) handler.postDelayed(this, 33);
+                if (visible && (movie != null || bitmap != null))
+                    handler.postDelayed(this, FRAME_INTERVAL_MS);
             }
         };
 
@@ -124,9 +128,10 @@ public class StudioWallpaperService extends WallpaperService {
                             if (surfaceReady && holder.getSurface() != null && holder.getSurface().isValid()) {
                                 mp.setDisplay(holder);
                                 if (visible && !mp.isPlaying()) mp.start();
-                            } else {
-                                reportPlaybackError("视频已准备好，但动态壁纸画面尚未就绪，请重新打开预览。");
                             }
+                            // If the surface is temporarily unavailable during a
+                            // preview transition, onSurfaceChanged() will attach it
+                            // and start playback once the new surface is valid.
                         } catch (IllegalStateException | IllegalArgumentException e) {
                             reportPlaybackError("视频已解码，但无法输出到动态壁纸画面。");
                             releasePlayer();
@@ -148,8 +153,12 @@ public class StudioWallpaperService extends WallpaperService {
                     newPlayer.prepareAsync();
                 } else if (name.endsWith(".gif")) {
                     movie = Movie.decodeFile(file.getAbsolutePath());
-                    if (movie == null || movie.width() <= 0 || movie.height() <= 0) movie = null;
-                    else movieStart = android.os.SystemClock.uptimeMillis();
+                    if (movie == null || movie.width() <= 0 || movie.height() <= 0) {
+                        movie = null;
+                        reportPlaybackError("GIF 文件无法解码，请重新导入或尝试其他 GIF。");
+                    } else {
+                        movieStart = android.os.SystemClock.uptimeMillis();
+                    }
                 } else {
                     bitmap = decodeWallpaperBitmap(file.getAbsolutePath());
                     if (bitmap == null) reportPlaybackError("图片无法解码，请重新导入。");
