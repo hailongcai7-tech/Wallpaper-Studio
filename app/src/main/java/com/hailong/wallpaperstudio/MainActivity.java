@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(18), dp(22), dp(18), dp(24)); root.setBackgroundColor(0xff10131a);
         scroll.addView(root);
-        TextView title = text("壁纸工坊", 27, 0xfff4f6fa); title.setTypeface(null, 1);
+        TextView title = text("壁纸工坊", 27, 0xfff4f6fa); title.setTypeface(null, android.graphics.Typeface.BOLD);
         root.addView(title);
         TextView sub = text("静态与动态壁纸 · 私人本地壁纸库", 13, 0xff9ba6b6);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2); sp.bottomMargin=dp(20); root.addView(sub,sp);
