@@ -23,7 +23,8 @@ public class MainActivity extends Activity {
     private TextView status;
     private File folder;
     private File selected;
-    private final ExecutorService thumbnailExecutor = Executors.newFixedThreadPool(2);\n    private final ExecutorService mediaExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService thumbnailExecutor = Executors.newFixedThreadPool(2);
+    private final ExecutorService mediaExecutor = Executors.newSingleThreadExecutor();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
