@@ -131,9 +131,10 @@ public class StudioWallpaperService extends WallpaperService {
             player = mp;
             videoPrepared = false;
             playbackError = null;
+            mp.setDataSource(file.getAbsolutePath());
+            mp.setSurface(surface);
             mp.setLooping(true);
             mp.setVolume(0f, 0f);
-            mp.setSurface(surface);
             mp.setOnPreparedListener(prepared -> {
                 if (player != prepared) return;
                 videoPrepared = true;
@@ -157,7 +158,6 @@ public class StudioWallpaperService extends WallpaperService {
                 }
                 return false;
             });
-            mp.setDataSource(file.getAbsolutePath());
             mp.prepareAsync();
         }
 
