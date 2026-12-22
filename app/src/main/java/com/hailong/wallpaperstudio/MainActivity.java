@@ -244,6 +244,26 @@ public class MainActivity extends Activity {
             BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0)
                 throw new IOException("图片文件损坏或格式不受支持");
+
+            // Bounds-only decoding verifies the header but can still accept a
+            // truncated/corrupt image. Decode a small sampled frame as well so
+            // obviously unreadable files are rejected before entering the library.
+            int sample = 1;
+            while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) {
+                sample *= 2;
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            Bitmap check = null;
+            try {
+                check = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+                if (check == null)
+                    throw new IOException("图片文件不完整或无法解码");
+            } catch (OutOfMemoryError memoryError) {
+                throw new IOException("图片过大或手机内存不足，无法验证");
+            } finally {
+                if (check != null && !check.isRecycled()) check.recycle();
+            }
             return;
         }
 
