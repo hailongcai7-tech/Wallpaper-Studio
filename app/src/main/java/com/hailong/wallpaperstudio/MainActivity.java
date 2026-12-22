@@ -140,14 +140,35 @@ public class MainActivity extends Activity {
                 ext = sourceName.substring(dot + 1).toLowerCase(Locale.ROOT);
             }
         }
-        if ("image/gif".equalsIgnoreCase(mime)) ext = "gif";
-        else if ("video/webm".equalsIgnoreCase(mime)) ext = "webm";
-        else if (mime != null && mime.startsWith("video/")
-                && !ext.equals("webm")) ext = "mp4";
-        else if ("image/png".equalsIgnoreCase(mime) && ext.isEmpty()) ext = "png";
-        else if ("image/webp".equalsIgnoreCase(mime) && ext.isEmpty()) ext = "webp";
-        else if ("image/jpeg".equalsIgnoreCase(mime) && ext.isEmpty()) ext = "jpg";
-        if (ext.isEmpty() || !ext.matches("[a-z0-9]{1,8}")) ext = "img";
+
+        String normalizedMime = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
+        if ("image/gif".equals(normalizedMime)) {
+            ext = "gif";
+        } else if ("video/mp4".equals(normalizedMime)) {
+            ext = "mp4";
+        } else if ("video/webm".equals(normalizedMime)) {
+            ext = "webm";
+        } else if (normalizedMime.startsWith("video/")) {
+            throw new IOException("暂不支持此视频格式，请选择 MP4 或 WebM");
+        } else if (normalizedMime.startsWith("image/")) {
+            if (!normalizedMime.equals("image/jpeg") && !normalizedMime.equals("image/png")
+                    && !normalizedMime.equals("image/webp") && !normalizedMime.equals("image/bmp")
+                    && !normalizedMime.equals("image/heic") && !normalizedMime.equals("image/heif")) {
+                throw new IOException("暂不支持此图片格式，请选择 JPG、PNG、WebP 或 GIF");
+            }
+            if (normalizedMime.equals("image/jpeg")) ext = "jpg";
+            else if (normalizedMime.equals("image/png")) ext = "png";
+            else if (normalizedMime.equals("image/webp")) ext = "webp";
+            else if (normalizedMime.equals("image/bmp")) ext = "bmp";
+            else if (normalizedMime.equals("image/heic")) ext = "heic";
+            else if (normalizedMime.equals("image/heif")) ext = "heif";
+        } else if (!ext.matches("(?i)jpe?g|png|webp|bmp|heic|heif|gif|mp4|webm")) {
+            throw new IOException("无法识别的媒体格式，请选择图片、GIF、MP4 或 WebM");
+        }
+
+        if (ext.isEmpty() || !ext.matches("(?i)jpe?g|png|webp|bmp|heic|heif|gif|mp4|webm")) {
+            throw new IOException("不支持的文件扩展名");
+        }
 
         String fileName = "wallpaper_" + System.currentTimeMillis() + "_"
                 + UUID.randomUUID().toString().substring(0, 5) + "." + ext;
