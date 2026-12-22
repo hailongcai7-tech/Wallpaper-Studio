@@ -360,33 +360,71 @@ public class MainActivity extends Activity {
     }
 
     private void setStatic() {
-        if(selected==null){status.setText("请先导入并选择壁纸。");return;}
-        Bitmap bitmap = null;
-        try {
-            String n=selected.getName().toLowerCase(Locale.ROOT);
-            if(n.endsWith(".gif")) {
-                bitmap = decodeGifFirstFrame(selected);
-            } else {
-                bitmap = decodeStaticImage(selected);
-            }
-            if(bitmap==null) throw new Exception("此文件无法解码为静态图片");
-            final Bitmap decoded = bitmap;
-            AlertDialog dialog = new AlertDialog.Builder(this).setTitle("设置静态壁纸").setMessage("选择应用位置")
-                .setNegativeButton("取消",(d,w)->{ if(!decoded.isRecycled()) decoded.recycle(); })
-                .setPositiveButton("桌面",(d,w)->applyBitmap(decoded,WallpaperManager.FLAG_SYSTEM))
-                .setNeutralButton("锁屏",(d,w)->applyBitmap(decoded,WallpaperManager.FLAG_LOCK))
-                .create();
-            dialog.setOnCancelListener(d->{ if(!decoded.isRecycled()) decoded.recycle(); });
-            dialog.show();
-        } catch(Exception e) {
-            if(bitmap!=null && !bitmap.isRecycled()) bitmap.recycle();
-            status.setText("设置失败："+e.getMessage());
+        if (selected == null) {
+            status.setText("请先导入并选择壁纸。");
+            return;
         }
+        final File targetFile = selected;
+        status.setText("正在准备静态壁纸…");
+        Thread worker = new Thread(() -> {
+            Bitmap bitmap = null;
+            String error = null;
+            try {
+                String name = targetFile.getName().toLowerCase(Locale.ROOT);
+                bitmap = name.endsWith(".gif")
+                        ? decodeGifFirstFrame(targetFile)
+                        : decodeStaticImage(targetFile);
+                if (bitmap == null) throw new IOException("此文件无法解码为静态图片");
+            } catch (Exception e) {
+                error = e.getMessage() == null ? "图片读取失败" : e.getMessage();
+            }
+            final Bitmap decoded = bitmap;
+            final String failure = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    if (decoded != null && !decoded.isRecycled()) decoded.recycle();
+                    return;
+                }
+                if (failure != null) {
+                    status.setText("设置失败：" + failure);
+                    return;
+                }
+                AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("设置静态壁纸")
+                    .setMessage("选择应用位置")
+                    .setNegativeButton("取消", (d, w) -> {
+                        if (!decoded.isRecycled()) decoded.recycle();
+                    })
+                    .setPositiveButton("桌面", (d, w) -> applyBitmap(decoded, WallpaperManager.FLAG_SYSTEM))
+                    .setNeutralButton("锁屏", (d, w) -> applyBitmap(decoded, WallpaperManager.FLAG_LOCK))
+                    .create();
+                dialog.setOnCancelListener(d -> {
+                    if (!decoded.isRecycled()) decoded.recycle();
+                });
+                dialog.show();
+            });
+        }, "wallpaper-decode");
+        worker.start();
     }
-    private void applyBitmap(Bitmap b,int flag) {
-        try { WallpaperManager.getInstance(this).setBitmap(b,null,true,flag); status.setText("已提交系统壁纸设置。"); }
-        catch(Exception e){status.setText("设置失败："+e.getMessage());}
-        finally { if (b != null && !b.isRecycled()) b.recycle(); }
+
+    private void applyBitmap(Bitmap bitmap, int flag) {
+        status.setText("正在应用壁纸…");
+        Thread worker = new Thread(() -> {
+            String error = null;
+            try {
+                WallpaperManager.getInstance(this).setBitmap(bitmap, null, true, flag);
+            } catch (Exception e) {
+                error = e.getMessage() == null ? "系统未能应用壁纸" : e.getMessage();
+            } finally {
+                if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            }
+            final String failure = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                status.setText(failure == null ? "已提交系统壁纸设置。" : "设置失败：" + failure);
+            });
+        }, "wallpaper-apply");
+        worker.start();
     }
 
     private void setLive() {
