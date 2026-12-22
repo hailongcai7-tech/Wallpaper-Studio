@@ -282,6 +282,15 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        String liveError = getSharedPreferences("wallpaper", MODE_PRIVATE).getString("last_error", null);
+        if (liveError != null && !liveError.isEmpty()) {
+            status.setText("动态壁纸播放失败：" + liveError);
+            getSharedPreferences("wallpaper", MODE_PRIVATE).edit().remove("last_error").apply();
+        }
+    }
+
     @Override protected void onDestroy() {
         searchHandler.removeCallbacks(pendingSearch);
         refreshGeneration++;
@@ -368,6 +377,9 @@ public class MainActivity extends Activity {
             row.setPadding(dp(10),dp(8),dp(8),dp(8)); row.setBackgroundColor(f.equals(selected)?0xff293342:0xff1b202b);
             LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2); rp.bottomMargin=dp(7); list.addView(row,rp);
             ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP); thumb.setBackgroundColor(0xff303846);
+            // Keep a clear media-type marker visible even when a video frame cannot be decoded.
+            TextView typeBadge=text(isVideo(f) ? "▶ 视频" : (isGif(f) ? "GIF 动图" : "图片"),10,0xffffffff);
+            typeBadge.setGravity(Gravity.CENTER); typeBadge.setBackgroundColor(0xaa17202b);
             // Decode thumbnails away from the UI thread so large photos, GIFs,
             // and video frames do not freeze scrolling or block the first screen.
             mediaExecutor.execute(() -> {
@@ -383,7 +395,11 @@ public class MainActivity extends Activity {
                     thumbnails.add(preview);
                 });
             });
-            LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(dp(58),dp(58)); tp.rightMargin=dp(11); row.addView(thumb,tp);
+            FrameLayout thumbFrame=new FrameLayout(this);
+            thumbFrame.addView(thumb,new FrameLayout.LayoutParams(-1,-1));
+            FrameLayout.LayoutParams badgeParams=new FrameLayout.LayoutParams(-1,dp(20),Gravity.BOTTOM);
+            thumbFrame.addView(typeBadge,badgeParams);
+            LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(dp(58),dp(58)); tp.rightMargin=dp(11); row.addView(thumbFrame,tp);
             LinearLayout details=new LinearLayout(this); details.setOrientation(LinearLayout.VERTICAL); details.setGravity(Gravity.CENTER_VERTICAL);
             TextView name=text(f.getName(),13,0xfff2f4f8); name.setMaxLines(2); details.addView(name);
             TextView meta=text(mediaType(f)+" · "+formatSize(f.length()),11,0xff9ba6b6);
@@ -556,9 +572,19 @@ public class MainActivity extends Activity {
 
     private void setLive() {
         if(selected==null){status.setText("请先选择一张壁纸。");return;}
-        getSharedPreferences("wallpaper",MODE_PRIVATE).edit().putString("path",selected.getAbsolutePath()).apply();
-        Intent i=new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
-        i.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,new ComponentName(this,StudioWallpaperService.class));
-        try { startActivity(i); } catch(Exception e) { status.setText("无法打开系统动态壁纸预览："+e.getMessage()); }
+        final File target = selected;
+        if (!target.exists() || !target.isFile()) { status.setText("所选文件不存在，请重新导入。"); return; }
+        String kind = isVideo(target) ? "视频动态壁纸" : (isGif(target) ? "GIF 动态壁纸" : "图片动态壁纸");
+        new AlertDialog.Builder(this)
+            .setTitle("确认设置动态壁纸")
+            .setMessage("即将设置：\n" + target.getName() + "\n类型：" + kind + "\n大小：" + formatSize(target.length()) + "\n\n下一步会打开 Android 系统预览页面，请在系统页面点击“设置壁纸”。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("打开预览", (dialog, which) -> {
+                getSharedPreferences("wallpaper",MODE_PRIVATE).edit()
+                    .putString("path",target.getAbsolutePath()).remove("last_error").apply();
+                Intent i=new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
+                i.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,new ComponentName(this,StudioWallpaperService.class));
+                try { startActivity(i); } catch(Exception e) { status.setText("无法打开系统动态壁纸预览："+e.getMessage()); }
+            }).show();
     }
 }
