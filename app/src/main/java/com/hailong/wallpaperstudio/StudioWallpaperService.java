@@ -8,10 +8,12 @@ import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 import java.io.File;
 import java.util.Locale;
 
 public class StudioWallpaperService extends WallpaperService {
+    private static final String TAG = "WallpaperStudioVideo";
     @Override public Engine onCreateEngine() { return new StudioEngine(); }
 
     private class StudioEngine extends Engine {
@@ -37,6 +39,7 @@ public class StudioWallpaperService extends WallpaperService {
         @Override public void onSurfaceChanged(SurfaceHolder holder, int format, int width, int height) {
             super.onSurfaceChanged(holder, format, width, height);
             surfaceReady = holder.getSurface() != null && holder.getSurface().isValid();
+            Log.i(TAG, "surface changed: ready=" + surfaceReady + ", size=" + width + "x" + height);
             if (surfaceReady) {
                 if (player != null) {
                     try { player.setSurface(holder.getSurface()); }
@@ -124,6 +127,7 @@ public class StudioWallpaperService extends WallpaperService {
         }
 
         private void prepareVideo(File file) throws Exception {
+            Log.i(TAG, "preparing video: " + file.getName() + ", bytes=" + file.length());
             Surface surface = getSurfaceHolder().getSurface();
             if (surface == null || !surface.isValid()) throw new IllegalStateException("显示画面尚未准备好");
 
@@ -139,6 +143,7 @@ public class StudioWallpaperService extends WallpaperService {
                 if (player != prepared) return;
                 videoPrepared = true;
                 playbackError = null;
+                Log.i(TAG, "video prepared");
                 try {
                     prepared.setLooping(true);
                     prepared.seekTo(0);
@@ -149,12 +154,14 @@ public class StudioWallpaperService extends WallpaperService {
                 drawFrame();
             });
             mp.setOnErrorListener((failed, what, extra) -> {
+                Log.e(TAG, "MediaPlayer error: what=" + what + ", extra=" + extra);
                 if (player == failed) failVideo("视频解码失败（" + what + "/" + extra + "）");
                 return true;
             });
             mp.setOnInfoListener((current, what, extra) -> {
                 if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                     playbackError = null;
+                    Log.i(TAG, "VIDEO_RENDERING_START");
                 }
                 return false;
             });
@@ -162,6 +169,7 @@ public class StudioWallpaperService extends WallpaperService {
         }
 
         private void failVideo(String message) {
+            Log.e(TAG, "video playback failed: " + message);
             playbackError = message;
             releasePlayer();
             drawFrame();
@@ -175,6 +183,7 @@ public class StudioWallpaperService extends WallpaperService {
 
         private void releasePlayer() {
             videoPrepared = false;
+            Log.i(TAG, "release player");
             if (player != null) {
                 MediaPlayer old = player;
                 player = null;
