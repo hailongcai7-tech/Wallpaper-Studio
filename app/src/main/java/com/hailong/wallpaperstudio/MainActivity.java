@@ -266,6 +266,7 @@ public class MainActivity extends Activity {
         }
         Arrays.sort(files,(a,b)->Long.compare(b.lastModified(),a.lastModified()));
         if (selected != null && !selected.exists()) selected = null;
+        if (selected == null) selected = files[0];
         for(File f:files) {
             LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(10),dp(8),dp(8),dp(8)); row.setBackgroundColor(f.equals(selected)?0xff293342:0xff1b202b);
@@ -304,7 +305,6 @@ public class MainActivity extends Activity {
             Button del=button("删除"); row.addView(del);
             del.setOnClickListener(v->new AlertDialog.Builder(this).setMessage("删除这张壁纸？").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{if(f.delete()){if(f.equals(selected))selected=null;refresh();}else status.setText("删除失败，请稍后重试。");}).show());
         }
-        if(selected==null) selected=files[0];
         addActions();
     }
 
