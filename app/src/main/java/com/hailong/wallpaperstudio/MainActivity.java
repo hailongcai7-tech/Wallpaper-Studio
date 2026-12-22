@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         thumbnailExecutor.shutdownNow();
+        mediaExecutor.shutdownNow();
         super.onDestroy();
     }
 
