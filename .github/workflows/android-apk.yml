@@ -58,6 +58,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Install ffmpeg for video fixture
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Generate MP4 playback fixture
+        run: |
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "testsrc2=size=480x854:rate=30" -t 6 \
+            -an -c:v libx264 -pix_fmt yuv420p -movflags +faststart wallpaper-test.mp4
+          test -s wallpaper-test.mp4
+
       - name: Install and smoke-test on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
