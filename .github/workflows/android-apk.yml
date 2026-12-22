@@ -86,11 +86,21 @@ jobs:
             sleep 5
             adb shell pidof com.hailong.wallpaperstudio
             adb shell dumpsys package com.hailong.wallpaperstudio | grep -q "versionName=1.0.0"
+            adb push wallpaper-test.mp4 /data/local/tmp/wallpaper-test.mp4
+            adb shell run-as com.hailong.wallpaperstudio mkdir -p files/wallpapers shared_prefs
+            adb shell run-as com.hailong.wallpaperstudio cp /data/local/tmp/wallpaper-test.mp4 files/wallpapers/ci-video-test.mp4
+            adb shell run-as com.hailong.wallpaperstudio sh -c "printf '%s' \"<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name='path'>/data/user/0/com.hailong.wallpaperstudio/files/wallpapers/ci-video-test.mp4</string></map>\" > shared_prefs/wallpaper.xml"
+            adb logcat -c
             adb shell am start -a android.service.wallpaper.CHANGE_LIVE_WALLPAPER \
               --ecn android.service.wallpaper.extra.LIVE_WALLPAPER_COMPONENT \
               com.hailong.wallpaperstudio/.StudioWallpaperService
-            sleep 8
-            adb logcat -d -t 4000 > emulator-logcat.txt
+            sleep 15
+            adb logcat -d -t 6000 > emulator-logcat.txt
+            if ! grep -q "WallpaperStudioVideo.*VIDEO_RENDERING_START" emulator-logcat.txt; then
+              echo "MP4 did not reach VIDEO_RENDERING_START"
+              grep "WallpaperStudioVideo" emulator-logcat.txt || true
+              exit 1
+            fi
             if grep -E "FATAL EXCEPTION|AndroidRuntime.*FATAL" emulator-logcat.txt; then
               echo "Fatal Android exception detected"
               exit 1
