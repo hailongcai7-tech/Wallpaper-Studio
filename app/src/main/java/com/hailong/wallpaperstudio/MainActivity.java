@@ -451,6 +451,11 @@ public class MainActivity extends Activity {
                 if (Thread.currentThread().isInterrupted()) throw new IOException("设置已取消");
                 WallpaperManager.getInstance(this).setBitmap(bitmap, null, true, flag);
                 result = "静态壁纸设置成功。";
+            } catch (OutOfMemoryError memoryError) {
+                // WallpaperManager may allocate additional buffers while applying
+                // an otherwise successfully decoded bitmap. Report this gracefully
+                // instead of allowing a low-memory device to crash the activity.
+                result = "设置失败：手机内存不足，请换一张分辨率较低的图片后重试。";
             } catch (Exception e) {
                 result = "设置失败：" + e.getMessage();
             } finally {
