@@ -94,7 +94,32 @@ jobs:
             adb shell am start -a android.service.wallpaper.CHANGE_LIVE_WALLPAPER \
               --ecn android.service.wallpaper.extra.LIVE_WALLPAPER_COMPONENT \
               com.hailong.wallpaperstudio/.StudioWallpaperService
-            sleep 15
+            sleep 4
+            adb shell uiautomator dump /sdcard/wallpaper-preview-ui.xml >/dev/null
+            adb shell cat /sdcard/wallpaper-preview-ui.xml > wallpaper-preview-ui.xml
+            TAP_POINT=$(python3 - <<'PY'
+            import re
+            import xml.etree.ElementTree as ET
+            root = ET.parse("wallpaper-preview-ui.xml").getroot()
+            labels = ("set wallpaper", "设置壁纸", "设为壁纸", "apply")
+            for node in root.iter("node"):
+                label = (node.attrib.get("text", "") + " " + node.attrib.get("content-desc", "")).lower()
+                if any(item in label for item in labels):
+                    bounds = node.attrib.get("bounds", "")
+                    match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", bounds)
+                    if match:
+                        x1,y1,x2,y2 = map(int, match.groups())
+                        print(f"{(x1+x2)//2} {(y1+y2)//2}")
+                        break
+            PY
+            )
+            if [ -z "$TAP_POINT" ]; then
+              echo "Could not find the Set wallpaper button in Android preview"
+              cat wallpaper-preview-ui.xml
+              exit 1
+            fi
+            adb shell input tap $TAP_POINT
+            sleep 12
             adb logcat -d -t 6000 > emulator-logcat.txt
             if ! grep -q "WallpaperStudioVideo.*VIDEO_RENDERING_START" emulator-logcat.txt; then
               echo "MP4 did not reach VIDEO_RENDERING_START"
