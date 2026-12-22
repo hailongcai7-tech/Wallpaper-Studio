@@ -14,6 +14,8 @@ import android.view.Gravity;
 import android.widget.*;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private static final int PICK_MEDIA = 41;
@@ -21,6 +23,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private File folder;
     private File selected;
+    private final ExecutorService thumbnailExecutor = Executors.newFixedThreadPool(2);
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -28,6 +31,11 @@ public class MainActivity extends Activity {
         if (!folder.exists()) folder.mkdirs();
         buildUi();
         refresh();
+    }
+
+    @Override protected void onDestroy() {
+        thumbnailExecutor.shutdownNow();
+        super.onDestroy();
     }
 
     private int dp(float v) { return (int)(v * getResources().getDisplayMetrics().density + .5f); }
@@ -181,8 +189,19 @@ public class MainActivity extends Activity {
             ImageView thumb = new ImageView(this);
             thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             thumb.setBackgroundColor(0xff303846);
-            Bitmap preview = makeThumbnail(f);
-            if (preview != null) thumb.setImageBitmap(preview);
+            thumb.setTag(f.getAbsolutePath());
+            thumbnailExecutor.execute(() -> {
+                Bitmap preview = makeThumbnail(f);
+                runOnUiThread(() -> {
+                    if (preview == null) return;
+                    if (!isFinishing() && thumb.isAttachedToWindow()
+                            && f.exists() && f.getAbsolutePath().equals(thumb.getTag())) {
+                        thumb.setImageBitmap(preview);
+                    } else {
+                        preview.recycle();
+                    }
+                });
+            });
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(58), dp(58));
             tp.rightMargin = dp(11);
             row.addView(thumb, tp);
