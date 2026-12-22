@@ -84,6 +84,8 @@ jobs:
           disable-animations: true
           script: |
             set -euxo pipefail
+            # Always preserve emulator evidence, including when a UI assertion fails.
+            trap 'adb logcat -d -t 6000 > emulator-logcat.txt 2>&1 || true; adb shell screencap -p /sdcard/wallpaper-studio-emulator.png >/dev/null 2>&1 || true; adb pull /sdcard/wallpaper-studio-emulator.png wallpaper-studio-emulator.png >/dev/null 2>&1 || true' EXIT
             APK="app/build/outputs/apk/debug/app-debug.apk"
             test -s "$APK"
             adb install -r "$APK"
@@ -145,6 +147,7 @@ jobs:
           name: wallpaper-studio-emulator-diagnostics
           path: |
             emulator-logcat.txt
+            wallpaper-preview-ui.xml
             wallpaper-studio-emulator.png
           if-no-files-found: ignore
           retention-days: 7
