@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private File folder;
     private File selected;
-    private final ExecutorService thumbnailExecutor = Executors.newFixedThreadPool(2);
+    private final ExecutorService thumbnailExecutor = Executors.newFixedThreadPool(2);\n    private final ExecutorService mediaExecutor = Executors.newSingleThreadExecutor();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -79,15 +79,44 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode,resultCode,data);
+        super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != PICK_MEDIA || resultCode != RESULT_OK || data == null) return;
-        try {
-            if (data.getClipData() != null) {
-                for (int n=0;n<data.getClipData().getItemCount();n++) copyUri(data.getClipData().getItemAt(n).getUri());
-            } else if (data.getData()!=null) copyUri(data.getData());
-            refresh();
-            status.setText("导入完成。壁纸保存在本机应用空间。");
-        } catch(Exception e) { status.setText("导入失败：" + e.getMessage()); }
+
+        ArrayList<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) {
+            for (int n = 0; n < data.getClipData().getItemCount(); n++) {
+                uris.add(data.getClipData().getItemAt(n).getUri());
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        if (uris.isEmpty()) return;
+
+        status.setText("正在导入，请稍候…");
+        mediaExecutor.execute(() -> {
+            int imported = 0;
+            StringBuilder errors = new StringBuilder();
+            for (Uri uri : uris) {
+                try {
+                    copyUri(uri);
+                    imported++;
+                } catch (Exception e) {
+                    if (errors.length() > 0) errors.append("；");
+                    errors.append(e.getMessage() == null ? "文件读取失败" : e.getMessage());
+                }
+            }
+            final int importedCount = imported;
+            final String errorText = errors.toString();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                refresh();
+                if (errorText.isEmpty()) {
+                    status.setText("成功导入 " + importedCount + " 个文件，已保存在本机。");
+                } else {
+                    status.setText("成功导入 " + importedCount + " 个文件；部分文件失败：" + errorText);
+                }
+            });
+        });
     }
 
     private void copyUri(Uri uri) throws Exception {
