@@ -16,6 +16,7 @@ public class StudioWallpaperService extends WallpaperService {
         private Bitmap bitmap;
         private Movie movie;
         private MediaPlayer player;
+        private boolean playerPrepared;
         private long movieStart;
         private boolean visible;
         private final Runnable drawTask = new Runnable() {
@@ -29,6 +30,7 @@ public class StudioWallpaperService extends WallpaperService {
             if (player != null) {
                 try {
                     player.setSurface(holder.getSurface());
+                    if (playerPrepared && visible && !player.isPlaying()) player.start();
                 } catch (IllegalStateException | IllegalArgumentException e) {
                     releasePlayer();
                 }
@@ -42,7 +44,7 @@ public class StudioWallpaperService extends WallpaperService {
                 loadContent();
                 handler.removeCallbacks(drawTask);
                 handler.post(drawTask);
-                if(player!=null&&!player.isPlaying()) {
+                if(player!=null && playerPrepared && !player.isPlaying()) {
                     try { player.start(); } catch(IllegalStateException ignored) {}
                 }
             }
@@ -80,12 +82,19 @@ public class StudioWallpaperService extends WallpaperService {
                     player.setSurface(getSurfaceHolder().getSurface());
                     player.setLooping(true);player.setVolume(0f,0f);
                     player.setOnPreparedListener(mp->{
-                        if (player == mp && visible) {
-                            try { mp.start(); } catch (IllegalStateException ignored) {}
+                        if (player == mp) {
+                            playerPrepared = true;
+                            if (visible) {
+                                try { mp.start(); }
+                                catch (IllegalStateException e) { reportPlaybackError("播放器启动失败，请尝试 MP4（H.264/AAC）格式。"); }
+                            }
                         }
                     });
                     player.setOnErrorListener((mp,what,extra)->{
-                        if (player == mp) releasePlayer();
+                        if (player == mp) {
+                            reportPlaybackError("设备无法播放此视频（错误代码 " + what + "/" + extra + "）。建议转换为 MP4、H.264 视频编码。");
+                            releasePlayer();
+                        }
                         return true;
                     });
                     player.prepareAsync();
@@ -140,8 +149,12 @@ public class StudioWallpaperService extends WallpaperService {
             return null;
         }
 
+        private void reportPlaybackError(String message) {
+            getSharedPreferences("wallpaper", MODE_PRIVATE).edit().putString("last_error", message).apply();
+        }
         private void releasePlayer(){
-            if(player!=null){try{player.setSurface(null);}catch(Exception ignored){}try{player.stop();}catch(Exception ignored){}try{player.release();}catch(Exception ignored){}player=null;}
+            playerPrepared = false;
+            if(player!=null){try{player.setSurface(null);}catch(Exception ignored){}try{if(player.isPlaying())player.stop();}catch(Exception ignored){}try{player.release();}catch(Exception ignored){}player=null;}
         }
         private void drawFrame() {
             if(!visible || player!=null)return;
