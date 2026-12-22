@@ -86,3 +86,14 @@ jobs:
             fi
             adb shell screencap -p /sdcard/wallpaper-studio-emulator.png
             adb pull /sdcard/wallpaper-studio-emulator.png wallpaper-studio-emulator.png
+
+      - name: Upload emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wallpaper-studio-emulator-diagnostics
+          path: |
+            emulator-logcat.txt
+            wallpaper-studio-emulator.png
+          if-no-files-found: ignore
+          retention-days: 7
