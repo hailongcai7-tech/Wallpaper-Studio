@@ -29,7 +29,7 @@ public class StudioWallpaperService extends WallpaperService {
             // attached to MediaPlayer. Reattach it before continuing playback.
             if (player != null) {
                 try {
-                    player.setSurface(holder.getSurface());
+                    player.setDisplay(holder);
                     if (playerPrepared && visible && !player.isPlaying()) player.start();
                 } catch (IllegalStateException | IllegalArgumentException e) {
                     releasePlayer();
@@ -79,7 +79,7 @@ public class StudioWallpaperService extends WallpaperService {
             try {
                 if(n.endsWith(".mp4")||n.endsWith(".webm")) {
                     player=new MediaPlayer();player.setDataSource(path);
-                    player.setSurface(getSurfaceHolder().getSurface());
+                    player.setDisplay(getSurfaceHolder());
                     player.setLooping(true);player.setVolume(0f,0f);
                     player.setOnPreparedListener(mp->{
                         if (player == mp) {
@@ -104,9 +104,11 @@ public class StudioWallpaperService extends WallpaperService {
                     else movieStart=android.os.SystemClock.uptimeMillis();
                 } else bitmap=decodeWallpaperBitmap(path);
             } catch(OutOfMemoryError memoryError) {
+                if (n.endsWith(".mp4") || n.endsWith(".webm")) reportPlaybackError("加载视频时手机内存不足，请尝试较小的视频文件。");
                 releasePlayer();
                 releaseVisuals();
             } catch(Exception e){
+                if (n.endsWith(".mp4") || n.endsWith(".webm")) reportPlaybackError("视频加载失败：" + (e.getMessage() == null ? "文件格式或媒体数据不受支持" : e.getMessage()));
                 releasePlayer();
                 releaseVisuals();
             }
