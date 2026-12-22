@@ -106,7 +106,7 @@ jobs:
                 label = (node.attrib.get("text", "") + " " + node.attrib.get("content-desc", "")).lower()
                 if any(item in label for item in labels):
                     bounds = node.attrib.get("bounds", "")
-                    match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", bounds)
+                    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
                     if match:
                         x1,y1,x2,y2 = map(int, match.groups())
                         print(f"{(x1+x2)//2} {(y1+y2)//2}")
