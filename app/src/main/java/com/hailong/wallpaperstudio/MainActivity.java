@@ -181,20 +181,39 @@ public class MainActivity extends Activity {
 
     private String extensionFor(Uri uri, boolean imagePicker) {
         String name = displayName(uri);
+        String namedExtension = null;
         if (name != null && name.lastIndexOf('.') >= 0) {
             String ext = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-            if (ext.matches("[a-z0-9]{2,6}")) return ext;
+            if (ext.matches("[a-z0-9]{2,6}")) namedExtension = ext;
         }
+
+        // Some document providers expose a generic or misleading display-name
+        // suffix while returning a precise MIME type. Prefer the MIME mapping
+        // whenever the suffix is absent or unsupported for the selected picker.
         String mime = getContentResolver().getType(uri);
+        String mimeExtension = null;
         if (mime != null) {
-            if (mime.equalsIgnoreCase("image/jpeg")) return "jpg";
-            if (mime.equalsIgnoreCase("image/png")) return "png";
-            if (mime.equalsIgnoreCase("image/webp")) return "webp";
-            if (mime.equalsIgnoreCase("image/gif")) return "gif";
-            if (mime.equalsIgnoreCase("video/webm")) return "webm";
-            if (mime.equalsIgnoreCase("video/mp4")) return "mp4";
+            if (mime.equalsIgnoreCase("image/jpeg")) mimeExtension = "jpg";
+            else if (mime.equalsIgnoreCase("image/png")) mimeExtension = "png";
+            else if (mime.equalsIgnoreCase("image/webp")) mimeExtension = "webp";
+            else if (mime.equalsIgnoreCase("image/gif")) mimeExtension = "gif";
+            else if (mime.equalsIgnoreCase("video/webm")) mimeExtension = "webm";
+            else if (mime.equalsIgnoreCase("video/mp4")) mimeExtension = "mp4";
         }
-        return imagePicker ? "jpg" : "mp4";
+
+        boolean namedSupported = imagePicker
+                ? ("jpg".equals(namedExtension) || "jpeg".equals(namedExtension)
+                    || "png".equals(namedExtension) || "webp".equals(namedExtension)
+                    || "gif".equals(namedExtension))
+                : ("mp4".equals(namedExtension) || "webm".equals(namedExtension));
+        boolean mimeSupported = imagePicker
+                ? ("jpg".equals(mimeExtension) || "png".equals(mimeExtension)
+                    || "webp".equals(mimeExtension) || "gif".equals(mimeExtension))
+                : ("mp4".equals(mimeExtension) || "webm".equals(mimeExtension));
+
+        if (namedSupported) return namedExtension;
+        if (mimeSupported) return mimeExtension;
+        return namedExtension != null ? namedExtension : (imagePicker ? "jpg" : "mp4");
     }
 
     private boolean copyUri(Uri uri, boolean imagePicker) throws Exception {
