@@ -515,8 +515,15 @@ public class MainActivity extends Activity {
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0)
             throw new IOException("无法识别图片，请尝试 JPG 或 PNG 格式");
 
+        // Decode close to the phone's actual display size. Very large source
+        // photos do not need to be fully expanded before WallpaperManager scales
+        // them for the screen; limiting the bitmap also reduces apply-time memory
+        // pressure and can shorten the visible transition on slower devices.
+        android.util.DisplayMetrics display = getResources().getDisplayMetrics();
+        int targetW = Math.min(4096, Math.max(1, display.widthPixels * 2));
+        int targetH = Math.min(4096, Math.max(1, display.heightPixels * 2));
         int sample = 1;
-        while (bounds.outWidth / sample > 4096 || bounds.outHeight / sample > 4096) sample *= 2;
+        while (bounds.outWidth / sample > targetW || bounds.outHeight / sample > targetH) sample *= 2;
         while (sample > 0) {
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inSampleSize = sample;
