@@ -4,7 +4,7 @@ import android.app.Activity;
 import android.app.WallpaperManager;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.ComponentName;
+import android.content.ComponentName;\nimport android.database.Cursor;\nimport android.provider.OpenableColumns;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Movie;
@@ -123,22 +123,52 @@ public class MainActivity extends Activity {
 
     private void copyUri(Uri uri) throws Exception {
         String mime = getContentResolver().getType(uri);
-        String ext = "img";
-        if (mime != null) {
-            if (mime.equals("image/gif")) ext="gif";
-            else if (mime.startsWith("video/")) ext=mime.equals("video/webm")?"webm":"mp4";
-            else if (mime.contains("png")) ext="png";
-            else if (mime.contains("webp")) ext="webp";
-            else if (mime.contains("jpeg")) ext="jpg";
+        String sourceName = null;
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                sourceName = cursor.getString(0);
+            }
         }
-        File out = new File(folder, "wallpaper_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0,5) + "." + ext);
-        try (InputStream in=getContentResolver().openInputStream(uri); OutputStream os=new FileOutputStream(out)) {
+
+        String ext = "";
+        if (sourceName != null) {
+            int dot = sourceName.lastIndexOf('.');
+            if (dot >= 0 && dot < sourceName.length() - 1) {
+                ext = sourceName.substring(dot + 1).toLowerCase(Locale.ROOT);
+            }
+        }
+        if ("image/gif".equalsIgnoreCase(mime)) ext = "gif";
+        else if ("video/webm".equalsIgnoreCase(mime)) ext = "webm";
+        else if (mime != null && mime.startsWith("video/")
+                && !ext.equals("webm")) ext = "mp4";
+        else if ("image/png".equalsIgnoreCase(mime) && ext.isEmpty()) ext = "png";
+        else if ("image/webp".equalsIgnoreCase(mime) && ext.isEmpty()) ext = "webp";
+        else if ("image/jpeg".equalsIgnoreCase(mime) && ext.isEmpty()) ext = "jpg";
+        if (ext.isEmpty() || !ext.matches("[a-z0-9]{1,8}")) ext = "img";
+
+        String fileName = "wallpaper_" + System.currentTimeMillis() + "_"
+                + UUID.randomUUID().toString().substring(0, 5) + "." + ext;
+        File out = new File(folder, fileName);
+        File temp = new File(folder, fileName + ".part");
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream os = new FileOutputStream(temp)) {
             if (in == null) throw new IOException("无法读取所选文件");
-            byte[] buf=new byte[8192]; int n; while((n=in.read(buf))>0) os.write(buf,0,n);
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = in.read(buffer)) > 0) os.write(buffer, 0, count);
+            os.flush();
+        } catch (Exception e) {
+            temp.delete();
+            throw e;
+        }
+        if (!temp.renameTo(out)) {
+            temp.delete();
+            throw new IOException("无法保存导入文件");
         }
     }
 
-    private Bitmap makeThumbnail(File file) {
+        private Bitmap makeThumbnail(File file) {
         String n=file.getName().toLowerCase(Locale.ROOT);
         try {
             if(n.endsWith(".mp4") || n.endsWith(".webm")) {
