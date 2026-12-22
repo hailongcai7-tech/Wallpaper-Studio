@@ -117,6 +117,7 @@ public class StudioWallpaperService extends WallpaperService {
                     if (bitmap == null) throw new IllegalStateException("图片文件无法解码");
                 }
             } catch (Exception e) {
+                releasePlayer();
                 playbackError = "无法读取壁纸：" + safeMessage(e);
             }
             drawFrame();
