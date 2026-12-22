@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
     private Set<String> favorites = new HashSet<>();
     private final List<Bitmap> thumbnails = new ArrayList<>();
     private final java.util.concurrent.ExecutorService mediaExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+    // Thumbnail decoding must not block imports or wallpaper application.
+    private final java.util.concurrent.ExecutorService thumbnailExecutor = java.util.concurrent.Executors.newFixedThreadPool(2);
     private volatile int refreshGeneration = 0;
     private final android.os.Handler searchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable pendingSearch = this::refresh;
@@ -295,6 +297,7 @@ public class MainActivity extends Activity {
         searchHandler.removeCallbacks(pendingSearch);
         refreshGeneration++;
         mediaExecutor.shutdownNow();
+        thumbnailExecutor.shutdownNow();
         releaseThumbnails();
         super.onDestroy();
     }
@@ -382,7 +385,7 @@ public class MainActivity extends Activity {
             typeBadge.setGravity(Gravity.CENTER); typeBadge.setBackgroundColor(0xaa17202b);
             // Decode thumbnails away from the UI thread so large photos, GIFs,
             // and video frames do not freeze scrolling or block the first screen.
-            mediaExecutor.execute(() -> {
+            thumbnailExecutor.execute(() -> {
                 if (generation != refreshGeneration) return;
                 Bitmap preview = makeThumbnail(f);
                 if (preview == null) return;
