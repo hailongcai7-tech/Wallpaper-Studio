@@ -179,11 +179,17 @@ public class MainActivity extends Activity {
             if (in == null) throw new IOException("无法读取所选文件");
             byte[] buffer = new byte[8192];
             int count;
-            while ((count = in.read(buffer)) > 0) os.write(buffer, 0, count);
+            while ((count = in.read(buffer)) != -1) {
+                if (count > 0) os.write(buffer, 0, count);
+            }
             os.flush();
         } catch (Exception e) {
             temp.delete();
             throw e;
+        }
+        if (!temp.isFile() || temp.length() == 0) {
+            temp.delete();
+            throw new IOException("所选文件为空，未能导入");
         }
         if (!temp.renameTo(out)) {
             temp.delete();
@@ -279,7 +285,7 @@ public class MainActivity extends Activity {
                 Bitmap preview = makeThumbnail(f);
                 runOnUiThread(() -> {
                     if (preview == null) return;
-                    if (!isFinishing() && thumb.isAttachedToWindow()
+                    if (!isFinishing() && !isDestroyed() && thumb.isAttachedToWindow()
                             && f.exists() && f.getAbsolutePath().equals(thumb.getTag())) {
                         thumb.setImageBitmap(preview);
                     } else {
